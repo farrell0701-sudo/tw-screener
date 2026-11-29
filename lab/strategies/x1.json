@@ -3,15 +3,57 @@
  "note": "強勢池（T_ld 池內前 10%）剔過熱、剔最陡，依 ½T_ld＋½ΔT_ld10 每日排名；6 檔補空位；加權指數在 200 日線下不開新倉；4×ATR% 移動停損（限 4%–15%）、漲 6% 後跌回進場 +0.5% 保本、250 日上限。排名由 lab/core/signals.py（修正模式）產生。登記：L-113。",
  "kind": "daily_rank",
  "start": "2005-01-01",
+ "signals": {
+  "mode": "fix",
+  "rules": {
+   "amt_q": 0.2,
+   "pool_q": 0.9,
+   "floor_q": 0.05,
+   "x_hot": true,
+   "hot_q": 0.8,
+   "x_steep": true,
+   "steep_up": 0.05,
+   "steep_q": 0.8,
+   "x_rank": "both",
+   "x_dvs": null,
+   "x_crowd": null,
+   "x_sparse": null,
+   "ma": 200
+  }
+ },
  "rank": "RKX",
  "entry_block": "BELOW200",
- "portfolio": {"slots": 6, "daily_drop": 0.2},
+ "portfolio": {
+  "slots": 6,
+  "daily_drop": 0.2
+ },
  "exits": [
-  {"kind": "trail_atr_pct", "k": 4, "lo": 0.04, "hi": 0.15, "why": "移動停損"},
-  {"kind": "breakeven", "trigger": 0.06, "floor": 0.005, "why": "保本"},
-  {"kind": "max_hold", "days": 250, "why": "250日上限"}
+  {
+   "kind": "trail_atr_pct",
+   "k": 4,
+   "lo": 0.04,
+   "hi": 0.15,
+   "why": "移動停損"
+  },
+  {
+   "kind": "breakeven",
+   "trigger": 0.06,
+   "floor": 0.005,
+   "why": "保本"
+  },
+  {
+   "kind": "max_hold",
+   "days": 250,
+   "why": "250日上限"
+  }
  ],
- "delist": {"mode": "A"},
- "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.0015},
+ "delist": {
+  "mode": "A"
+ },
+ "costs": {
+  "fee": 0.00085,
+  "tax": 0.003,
+  "slip": 0.0015
+ },
  "paths": 100
 }

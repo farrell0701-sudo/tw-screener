@@ -19,7 +19,8 @@
 import numpy as np, pandas as pd
 from data import Base
 
-KNOWN = {'name', 'note', 'kind', 'start', 'rank', 'entry_block', 'portfolio', 'exits', 'delist', 'costs', 'paths'}
+KNOWN = {'name', 'note', 'kind', 'start', 'signals', 'rank', 'entry_block', 'portfolio', 'exits', 'delist', 'costs', 'paths'}
+SIGFLAG = {'BELOW200': ('below', 'xgate'), 'BEAR_MODE': ('bear_mode',), 'IAKF_OFF': ('off',)}   # 大盤旗標 → signals daily 欄（BELOW200＝指數 < rules.ma 日均線）
 EXITS = {'trail_atr_pct', 'breakeven', 'max_hold', 'market_flag', 'bear_stop', 'hold_random'}
 TIMED = {'max_hold', 'market_flag', 'hold_random'}
 
@@ -30,22 +31,48 @@ def check_spec(S):
     for e in S['exits']:
         if e['kind'] not in EXITS: raise ValueError(f"未支援的出場：{e['kind']}")
     if S.get('delist', {}).get('mode', 'A') not in ('A', 'B'): raise ValueError('delist.mode 只支援 A、B')
+    bd = set(S.get('delist', {})) - {'mode', 'discount', 'overrides'}
+    if bd: raise ValueError(f'delist 有引擎不認得的欄位：{sorted(bd)}')
+    sg = S.get('signals')
+    if sg is not None:
+        if set(sg) - {'mode', 'rules'}: raise ValueError(f"signals 有引擎不認得的欄位：{sorted(set(sg) - {'mode', 'rules'})}")
+        if sg.get('mode', 'fix') != 'fix': raise ValueError('signals.mode 只支援 fix')
     bp = set(S['portfolio']) - {'slots', 'daily_drop'}
     if bp: raise ValueError(f'portfolio 有引擎不認得的欄位：{sorted(bp)}')
 
 
 class RankSim:
-    def __init__(self, S, B=None):
+    def __init__(self, S, B=None, force_signals=False):
         check_spec(S); self.S = S; self.B = B or Base(); B = self.B
         self.dates = B.dates; self.T = B.T; self.codes = B.keys
         self.s0 = int(self.dates.searchsorted(pd.Timestamp(S['start'])))
         g = B.get
         self.Ov, self.CA, self.Cf, self.VALID = g('OA32'), g('CA32'), g('CAff32'), g('VALID')
-        self.ATRP, self.RK = g('ATRP'), g(S['rank'])
+        if 'signals' in S:                                   # 第三階段：選股條件在設定檔（signals.rules）
+            from data import sig_for
+            sg = sig_for(B, S['signals'].get('rules'), force=force_signals); dl = sg['daily'].reindex(self.dates)
+            def flag(nm):
+                if nm not in SIGFLAG: return np.asarray(g(nm), bool)
+                a = np.zeros(self.T, bool)
+                for c in SIGFLAG[nm]: a |= dl[c].to_numpy(bool)
+                return a
+            self.ATRP, self.RK = np.asarray(sg['ATRP'], np.float32), np.asarray(sg[S['rank']], np.float32)
+        else:
+            flag = lambda nm: np.asarray(g(nm), bool)
+            self.ATRP, self.RK = g('ATRP'), g(S['rank'])
         self.LD, self.LU, self.OSUS = g('LDL'), g('LUL'), g('OSUS')
-        self.LAST, self.REL, self.STALE = g('LAST'), g('REL'), g('STALE20')
-        self.block = np.asarray(g(S['entry_block']), bool) if S.get('entry_block') else np.zeros(self.T, bool)
-        self.flags = {e['flag']: np.asarray(g(e['flag']), bool) for e in S['exits'] if 'flag' in e}
+        self.LAST, self.REL, self.STALE = g('LAST'), np.array(g('REL')), g('STALE20')
+        self.block = flag(S['entry_block']) if S.get('entry_block') else np.zeros(self.T, bool)
+        self.flags = {e['flag']: flag(e['flag']) for e in S['exits'] if 'flag' in e}
+        ov = S.get('delist', {}).get('overrides')                # L-162：主檔缺下市日者，暫補公開下市日（只影響 B 的回收日）
+        self.overridden = []
+        if ov:
+            import json
+            from data import LAB
+            od = json.loads((LAB.parent / ov).read_text(encoding='utf-8'))['dates']
+            for k, dd in od.items():
+                for j in np.nonzero(self.codes == k)[0]:
+                    self.REL[j] = min(int(self.dates.searchsorted(pd.Timestamp(dd))), self.T); self.overridden.append((k, dd))
         c = S['costs']; self.FEE, self.TAX, self.SLIP = c['fee'], c['tax'], c['slip']
         dl = S.get('delist', {'mode': 'A'}); self.dmode = dl.get('mode', 'A'); self.disc = dl.get('discount', 0.0)
 

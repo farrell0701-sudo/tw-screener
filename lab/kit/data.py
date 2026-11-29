@@ -105,6 +105,27 @@ def f_BEAR_BULLLINE(B):
     return bull_line(f_TAIEX_P(B), B.dates)
 
 
+def sig_for(B, rules=None, force=False):
+    """依設定檔 signals.rules 取得修正模式訊號（RKX、RKV、ATRP、daily）。
+    規則＝預設且 force＝False → 沿用 _sig（fix 快取）；否則以「面板戳記＋規則雜湊」命名建快取（lab/cache/sig/kit_*）。"""
+    import hashlib, signals
+    rules = dict(rules or {}); bad = set(rules) - set(signals.RULES)
+    if bad: raise ValueError(f'signals.rules 有 signals.py 不認得的開關：{sorted(bad)}')
+    full = {**signals.RULES, **rules}
+    if full == signals.RULES and not force: return _sig(B)
+    h = hashlib.sha1(json.dumps(full, sort_keys=True, default=str).encode()).hexdigest()[:10]
+    name = f'kit_{B.stamp}_{h}'
+    if not hasattr(B, '_sigs'): B._sigs = {}
+    if name not in B._sigs:
+        if not (signals.OUT / name / 'info.json').exists() or force:
+            for old in signals.OUT.glob('kit_*'):                 # 面板重建後，舊面板的訊號快取作廢
+                if old.is_dir() and not old.name.startswith(f'kit_{B.stamp}_'):
+                    import shutil; shutil.rmtree(old, ignore_errors=True)
+            signals.build(name, mode='fix', P=B.P, F=B.F, **rules)
+        B._sigs[name] = signals.load_sig(name)
+    return B._sigs[name]
+
+
 # ---- 每日排名補空位型策略（X1、V4.1；lab/kit/rank.py）用：型別與 lab/core/sim.py make_ctx 完全相同（float32），才能逐筆重現
 def f_CA32(B): return np.asarray(B.F['CA'], np.float32)
 def f_OA32(B): return np.asarray(B.F['OA'], np.float32)
