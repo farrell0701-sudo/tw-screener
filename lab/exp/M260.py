@@ -21,7 +21,7 @@ def main():
             rows[sb] |= {(nm, s): v for s, v in E.seg_table(o['parts'][part]['paths'], segs)['Calmar'].items()}
         if sb == 1000:   # 單一路徑 Calmar 分布（參考）
             for s, (a, b) in segs.items():
-                c = [E.met(p.loc[a:b])['Calmar'] for p in o['paths']]; single[s] = np.percentile(c, [25, 50, 75])
+                c = [E.met(p.loc[a:b])[2] for p in o['paths']]; single[s] = np.percentile(c, [25, 50, 75])
     df = pd.DataFrame(rows).T; df.columns = pd.MultiIndex.from_tuples(df.columns)
     L = ['# M-260 種子雜訊（路徑中位數 Calmar）\n', '| 種子起點 | ' + ' | '.join(f'{a} {s}' for a, s in df.columns) + ' |', '|' + '---|' * (len(df.columns) + 1)]
     for sb, r in df.iterrows(): L.append(f'| {sb} | ' + ' | '.join(f'{v:.2f}' for v in r) + ' |')
