@@ -34,6 +34,18 @@ try: info = json.loads((LAB / 'cache' / 'panel' / 'info.json').read_text(encodin
 except Exception: info = {}
 print(f"資料標籤（CLAUDE.md）：{tag.group(1) if tag else '?'}｜本機面板：{info.get('tag', '尚未建置')}（建於 {info.get('built', '?')}）")
 if tag and info.get('tag') and info['tag'] != tag.group(1): print('✗ 本機面板標籤與 CLAUDE.md 不一致，先重建面板。'); ok = False
+# 衍生快取比面板舊 → 欄位可能錯位（2026-11-29：M244 籌碼快取仍是 v1.1 的 3,036 檔，面板已是 3,035 檔，test_kit 因此不通過）
+C = ROOT / 'lab' / 'cache'; pinfo = C / 'panel' / 'info.json'
+if pinfo.exists():
+    pt = pinfo.stat().st_mtime
+    REB = {'feat/AF': 'python lab/core/feat.py AF', 'feat/AF_C': 'python lab/core/feat.py AF_C',
+           'sig/fix': 'python lab/core/signals.py fix', 'sig/compat': 'python lab/core/signals.py compat',
+           'M244': 'python lab/exp/M244_prep.py'}
+    for k, cmd in REB.items():
+        d = C / k
+        fs = [f for f in d.glob('*.npy')] if d.is_dir() else []
+        if fs and min(f.stat().st_mtime for f in fs) < pt:
+            print(f'✗ 快取 lab/cache/{k} 比面板舊（面板重建後未更新）：執行 PYTHONPATH=lab/tools/pqshim {cmd}'); ok = False
 t = json.loads((LAB / 'registry' / 'trials.json').read_text(encoding='utf-8'))
 print(f"累計試驗（DSR）：{t['N0'] + sum(x['variants'] for x in t['log'])}；最後執行：{t['log'][-1]['id']}（{t['log'][-1]['date']}）")
 d = git('status', '--porcelain')
