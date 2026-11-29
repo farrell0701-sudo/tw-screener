@@ -116,7 +116,7 @@ def sig_for(B, rules=None, force=False):
     h = hashlib.sha1(json.dumps(full, sort_keys=True, default=str).encode()).hexdigest()[:10]
     name = f'kit_{B.stamp}_{h}'
     if not hasattr(B, '_sigs'): B._sigs = {}
-    if name not in B._sigs:
+    if force or name not in B._sigs:                             # force：每次都重建（M-261 換產業標籤時用）
         if not (signals.OUT / name / 'info.json').exists() or force:
             for old in signals.OUT.glob('kit_*'):                 # 面板重建後，舊面板的訊號快取作廢
                 if old.is_dir() and not old.name.startswith(f'kit_{B.stamp}_'):

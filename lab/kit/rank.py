@@ -115,11 +115,12 @@ class RankSim:
                 if held >= p['hold']: return e['why']
         return None
 
-    def path(self, p_, end=None, ban=None):
+    def path(self, p_, end=None, ban=None, seed_base=1000):
         """第 p_ 條擾動路徑：起始日錯開 p_ mod 20、種子 1000＋p_、每日候選以 daily_drop 機率略過（L-113 1b）。
+        seed_base：種子起點（預設 1000＝L-113；M-260 換種子量測雜訊）。
         回傳（日報酬 Series、交易紀錄 list、持股比例 Series）；交易紀錄欄位同 lab/core/sim.py。"""
         S = self.S; n = S['portfolio']['slots']; drop = S['portfolio'].get('daily_drop', 0.0)
-        rng = np.random.default_rng(1000 + p_); dates = self.dates; T_ = self.T if end is None else end
+        rng = np.random.default_rng(seed_base + p_); dates = self.dates; T_ = self.T if end is None else end
         s0 = self.s0 + p_ % 20; Ov, Cf, CA, RK, VALID = self.Ov, self.Cf, self.CA, self.RK, self.VALID
         FEE, TAX, SLIP = self.FEE, self.TAX, self.SLIP
         cash = 1.0; pos = {}; sell, buy = {}, []; eq = np.full(self.T, np.nan); ex = np.full(self.T, np.nan); tr = []
