@@ -25,11 +25,11 @@ def main():
         sv = SV if not nm.startswith('(d)') else dict(SV, signals=dict(SV['signals'], rules={**SV['signals']['rules'], 'v_ind': False}))
         sx = SX if not nm.startswith('(d)') else dict(SX, signals=dict(SX['signals'], rules={**SX['signals']['rules'], 'v_ind': False}))
         force = not nm.startswith('(d)')
-        ox = rank.RankSim(sx, B, force_signals=force).run(NP); ov = rank.RankSim(sv, B, force_signals=force).run(NP)
+        ox = rank.RankSim(sx, B, force_signals=force).run(NP); rv = rank.RankSim(sv, B, force_signals=force)
+        if not nm.startswith('(d)'): cand[nm] = ~np.isnan(np.array(rv.RK))   # 這一版實際使用的候選（立即複製；之後快取會被下一版覆寫）
+        ov = rv.run(NP)
         mp = [rank.mix_series([ox['paths'][i], ov['paths'][i]], [0.6, 0.4]) for i in range(NP)]
         res[nm] = dict(v=E.seg_table(ov['paths'], segs), m=E.seg_table(mp, segs), vm=ov['mean'], mm=E.path_mean(mp))
-        if not nm.startswith('(d)'):
-            rk = np.asarray(sig_for(B, SV['signals']['rules'])['RKV']); cand[nm] = ~np.isnan(rk)
     M['industry'] = cur.values
     a = list(LAB_)[0]
     L = ['# M-261 V4.1 產業過濾 × 產業標籤\n', '| 版本 | ' + ' | '.join(f'V4.1 {s}' for s in SEG) + ' | ' + ' | '.join(f'合併 {s}' for s in SEG) + ' | P(V4.1 > (a)) | P(合併 > (a)) |', '|' + '---|' * 9]
