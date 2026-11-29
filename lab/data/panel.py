@@ -189,5 +189,6 @@ if __name__ == '__main__':
     except Exception: pass
     if '--report-only' not in sys.argv:
         print(json.dumps(build(), ensure_ascii=False, indent=1), flush=True)
-    from panel_report import report
-    report()
+    if os.environ.get('TWDATA_LIVE') != '1':      # 實盤建面板不覆寫研究用的品質報告
+        from panel_report import report
+        report()

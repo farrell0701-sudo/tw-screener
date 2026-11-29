@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# 模擬交易每日執行（Mac／Linux）。用法：bash lab/kit/daily.sh <帳本資料夾> [第一次才需要：開始日期 YYYY-MM-DD]
+# 先在 tw-data 那邊完成當天的資料更新，再跑這支。
+set -e
+cd "$(dirname "$0")/../.."
+BOOK="${1:?請給帳本資料夾，例如 ~/tw-sim/slow_info}"
+export LAB_CACHE="lab/cache/live"           # 實盤快取，和研究用的分開
+export TWDATA="${TWDATA:-../tw-data}"       # 每日更新的 tw-data（主分支）資料夾
+export TWDATA_LIVE=1
+python lab/data/panel.py
+python lab/core/feat.py AF
+if [ -n "$2" ]; then python lab/kit/live.py --book "$BOOK" --start "$2"; else python lab/kit/live.py --book "$BOOK"; fi

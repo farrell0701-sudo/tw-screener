@@ -28,6 +28,10 @@ class Base:
         if f.exists(): a = np.load(f, mmap_mode='r')
         else:
             if name not in FACTORS: raise KeyError(f'因子庫沒有「{name}」：先在 lab/kit/data.py 的 FACTORS 加上計算方式')
+            if not f.parent.exists():                    # 面板重建後，舊面板的因子快取全部作廢
+                import shutil
+                for old in CACHE.glob('*'):
+                    if old.is_dir() and old.name != self.stamp: shutil.rmtree(old, ignore_errors=True)
             a = FACTORS[name](self); f.parent.mkdir(parents=True, exist_ok=True); np.save(f, a)
             a = np.load(f, mmap_mode='r')
         self._mem[name] = a; return a

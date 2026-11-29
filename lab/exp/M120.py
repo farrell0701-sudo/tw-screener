@@ -5,12 +5,12 @@ import numpy as np, pandas as pd
 
 LAB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB / 'data')); sys.path.insert(0, str(LAB / 'core')); sys.path.insert(0, str(LAB / 'exp'))
-from panel import load as load_panel
+from panel import load as load_panel, twdata_path
 from feat import load_feat
 import signals
 from M107 import nw_t
 
-TWD = LAB.parents[1] / 'tw-data-v1.1'
+TWD = twdata_path()   # 預設 ../tw-data-v1.1；實盤可用環境變數 TWDATA 指到最新資料
 ERAS = (('2005–15', '2005-01-01', '2015-12-31'), ('2016–26', '2016-01-01', '2026-12-31'))
 HS = (5, 20, 60, 120)
 
