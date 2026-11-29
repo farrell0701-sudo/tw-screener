@@ -1,6 +1,6 @@
 # 書中策略研究線（《大飆股 DNA》，2023 年 8 月出版）
 
-新對話接手用。開工前：`git pull origin research/lab` → 讀 CLAUDE.md → 讀本檔 → 讀 registry_M.md 的 M-256～M-259。
+新對話接手用。開工前：`git pull origin research/lab` → `python lab/tools/status.py`（報告書線下一個編號）→ 讀 CLAUDE.md → 讀本檔 → 讀 registry_M.md 的 M-256～M-259。
 
 ## 1. 編號與分工（避免和主線撞號）
 

@@ -3,7 +3,8 @@
 # 用法：./lab/save.sh "<編號> <一句話結果>" ["署名行（選填）"]
 set -e
 cd "$(dirname "$0")/.."
-if git ls-files --others --exclude-standard lab CLAUDE.md | grep -Ei '\.(csv|zip|parquet|pkl|gz|feather)$'; then
+git config core.hooksPath lab/tools/hooks
+if git ls-files --others --exclude-standard lab CLAUDE.md | grep -Ei '\.(csv|zip|parquet|pkl|pickle|gz|feather|npy|h5|hdf5|xlsx|xls|db|sqlite|arrow)$'; then
   echo "偵測到資料檔，這是公開 repo，已停止提交。" >&2; exit 1
 fi
 git add lab CLAUDE.md

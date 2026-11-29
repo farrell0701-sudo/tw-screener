@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 提交前檢查（公開 repo 防資料外流）。由 lab/tools/status.py 或 lab/save.sh 以 core.hooksPath 啟用。
+# 擋下：新增或修改的資料類檔案（白名單除外）、任何超過 5MB 的檔案。
+python3 - <<'PY'
+import subprocess, sys, fnmatch, os
+EXT = ('.csv', '.zip', '.parquet', '.pkl', '.pickle', '.gz', '.feather', '.npy', '.npz', '.h5', '.hdf5',
+       '.xlsx', '.xls', '.json', '.db', '.sqlite', '.arrow')
+ALLOW = ['lab/results/*/series.npz',       # 策略日報酬（無原始資料）
+         'lab/results/*/Z_avg.npy',        # 因子相關矩陣（彙總）
+         'lab/results/*/tree.json',
+         'lab/registry/trials.json',
+         '.claude/settings.json']
+out = subprocess.run(['git', 'diff', '--cached', '--name-status', '--diff-filter=AMR'], capture_output=True, text=True).stdout
+bad = []
+for line in out.splitlines():
+    parts = line.split('\t'); st, path = parts[0], parts[-1]
+    low = path.lower()
+    if low.endswith(EXT) and not any(fnmatch.fnmatch(path, p) for p in ALLOW):
+        if not (path.startswith('bt/') and st.startswith('M')):   # bt/ 舊彙總結果檔只允許修改、不允許新增
+            bad.append(f'資料類檔案：{path}')
+    try:
+        if os.path.getsize(path) > 5 * 1024 * 1024: bad.append(f'超過 5MB：{path}')
+    except OSError: pass
+if bad:
+    print('提交已被擋下（tw-screener 是公開 repo，不可放資料檔）：', file=sys.stderr)
+    for b in bad: print('  ' + b, file=sys.stderr)
+    print('若確定不是原始資料，把路徑加入 lab/tools/hooks/pre-commit 的 ALLOW 並說明理由。', file=sys.stderr)
+    sys.exit(1)
+PY

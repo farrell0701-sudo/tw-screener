@@ -5,7 +5,10 @@
 #     series={名稱: 日報酬 Series}（選填）, n_variants=本次新變體數（計入 DSR 試驗次數）)。
 #   - 結果：lab/results/<編號>/summary.md、series.npz（小檔，入庫；只有策略報酬，沒有原始資料）。
 #   - --rerun：同一編號重跑（例如修正程式後），不再累加試驗次數。
-import sys, json, re, time, subprocess, importlib.util
+#   - 執行前：引擎、實驗腳本、登記簿有未提交變更就先提交（不推送），讓「程式版本」對得上實際執行的程式。
+#   - 登記快照：首次執行時把該編號的登記段落原文存成 lab/results/<編號>/registration.md（含 SHA-256）；
+#     重跑時檢查原文是否仍是登記簿該段落的開頭（之後只能在後面追加結果），被改過就在摘要標示。
+import sys, json, re, time, subprocess, importlib.util, hashlib
 from pathlib import Path
 import numpy as np, pandas as pd
 
@@ -18,6 +21,12 @@ def registered(eid):
         txt = (LAB / 'registry' / f).read_text(encoding='utf-8')
         if re.search(rf'^##\s+{re.escape(eid)}[（(\s：:]', txt, re.M): return f
     return None
+
+
+def reg_section(eid, f):
+    txt = (LAB / 'registry' / f).read_text(encoding='utf-8')
+    m = re.search(rf'^##\s+{re.escape(eid)}[（(\s：:].*?(?=^##\s|\Z)', txt, re.M | re.S)
+    return m.group(0).rstrip() + '\n' if m else ''
 
 
 def trials():
@@ -37,10 +46,21 @@ def main(argv):
     key = eid.replace('-', '')
     script = LAB / 'exp' / f'{key}.py'
     if not script.exists(): sys.exit(f'找不到實驗腳本 {script.relative_to(ROOT)}')
+    paths = ['lab/core', 'lab/data', 'lab/exp', 'lab/registry']
+    if subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, text=True).stdout.strip():
+        subprocess.run(['git', '-C', str(ROOT), 'add', '--', *paths])
+        r = subprocess.run(['git', '-C', str(ROOT), 'commit', '-q', '-m', f'lab: {eid} 執行前存檔（程式與登記）',
+                            '-m', 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'])
+        if r.returncode: sys.exit('執行前存檔失敗（可能被提交前檢查擋下），先處理再執行。')
     head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', 'lab/core', 'lab/data', str(script)],
-                           capture_output=True, text=True).stdout.strip()
-    if dirty: print('注意：引擎或實驗腳本有未提交的變更，結果會連同這些變更一起提交。', flush=True)
+    dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, text=True).stdout.strip()
+    sec_txt = reg_section(eid, reg); snap = LAB / 'results' / key / 'registration.md'; reg_note = ''
+    if snap.exists():
+        old = snap.read_text(encoding='utf-8').split('\n', 2)[2] if snap.read_text(encoding='utf-8').startswith('<!--') else snap.read_text(encoding='utf-8')
+        if not sec_txt.startswith(old.rstrip('\n')): reg_note = '｜⚠ 登記內容在首次執行後被修改（見 registration.md 與 git 紀錄）'
+    else:
+        snap.parent.mkdir(parents=True, exist_ok=True)
+        snap.write_text(f"<!-- {eid} 首次執行時的登記原文；SHA-256 {hashlib.sha256(sec_txt.encode()).hexdigest()[:16]}；{time.strftime('%Y-%m-%d %H:%M')} -->\n\n" + sec_txt, encoding='utf-8')
     spec = importlib.util.spec_from_file_location(key, script); mod = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(LAB / 'core')); sys.path.insert(0, str(LAB / 'data'))
     t0 = time.time(); spec.loader.exec_module(mod); out = mod.main(); sec = round(time.time() - t0)
@@ -58,7 +78,7 @@ def main(argv):
         info = {}
     meta = (f"\n\n---\n編號 {eid}（{reg}）｜程式版本 {head}{'（含未提交變更）' if dirty else ''}｜資料 tw-data {info.get('tag', '?')}"
             f"｜面板 {info.get('built', '?')}｜執行 {time.strftime('%Y-%m-%d %H:%M')}，{sec} 秒｜本次新變體 {nv}｜累計試驗 {n_trials()}"
-            f"{'｜重跑（不累加）' if rerun else ''}\n")
+            f"{'｜重跑（不累加）' if rerun else ''}{reg_note}\n")
     (d / 'summary.md').write_text(out['summary'] + meta, encoding='utf-8')
     ser = out.get('series') or {}
     if ser:
