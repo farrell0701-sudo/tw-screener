@@ -70,8 +70,11 @@ def pk_industry():
 def build():
     t0 = time.time(); R = twdata_path(); tag = check_tag(R); D = R / 'derived'
     start = pd.Timestamp(CFG['data']['start'])
+    end = pd.Timestamp(CFG['data']['end']) if CFG['data'].get('end') and os.environ.get('TWDATA_LIVE') != '1' else pd.Timestamp.max
+    # end：研究面板截止日（前瞻保留集之前；實盤 TWDATA_LIVE=1 不截）
     M = pd.read_parquet(D / 'security_master.parquet')
     M = M[M['security_class'].isin(CFG['data']['classes'])].copy()
+    M = M[pd.to_datetime(M['first_price_date']) <= end]               # 截止日後才上市者不納入
     M = M[pd.to_datetime(M['last_price_date']) >= start].sort_values('security_key').reset_index(drop=True)
     keys = M['security_key'].tolist(); kix = {k: i for i, k in enumerate(keys)}
 
@@ -83,8 +86,8 @@ def build():
     for y in years:
         d = pq.read_table(D / 'price_adj' / f'{y}.parquet', columns=['date']).column('date').to_pandas()
         pdays |= set(pd.to_datetime(d.unique()))
-    tdays = set(tx.index[tx.index >= start])
-    dates = pd.DatetimeIndex(sorted(pdays | tdays)); dates = dates[dates >= start]
+    tdays = set(tx.index[(tx.index >= start) & (tx.index <= end)])
+    dates = pd.DatetimeIndex(sorted(pdays | tdays)); dates = dates[(dates >= start) & (dates <= end)]
     T, N = len(dates), len(keys)
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -102,7 +105,7 @@ def build():
         p = p[p['security_key'].isin(kix)]
         tr = pd.read_parquet(D / 'tradable' / f'{y}.parquet', columns=tcols)
         p = p.merge(tr, on=['security_key', 'date'], how='left'); del tr
-        p['date'] = pd.to_datetime(p['date']); p = p[p['date'] >= start]
+        p['date'] = pd.to_datetime(p['date']); p = p[(p['date'] >= start) & (p['date'] <= end)]
         ti = dates.get_indexer(p['date']); ni = p['security_key'].map(kix).to_numpy()
         assert (ti >= 0).all()
         nrows += len(p)
@@ -128,12 +131,15 @@ def build():
     AF = af_from(EF)
     # 面板之後的事件（無）＋面板之前（不影響 t≥start）→ 應與 tw-data af 一致
     m = ~np.isnan(AFS)
-    af_err = float(np.nanmax(np.abs(AF[m] / AFS[m] - 1))) if m.any() else float('nan')
+    # 截止日之後的事件使 tw-data 的 af 整欄差一個常數 → 每欄先除以該欄比值的中位數再比
+    rat = np.where(m, AF / np.where(m, AFS, 1.0), np.nan)
+    with np.errstate(all='ignore'): rat = rat / np.nanmedian(rat, axis=0, keepdims=True)
+    af_err = float(np.nanmax(np.abs(rat - 1))) if m.any() else float('nan')
 
     # 相容版（偏誤 ②）：2016/7 以前的股利事件不還原
     E = pd.read_parquet(D / 'events.parquet')
     E = E[E['security_key'].isin(kix) & (E['status'] == 'ok')].copy(); E['apply_date'] = pd.to_datetime(E['apply_date'])
-    E = E[E['apply_date'] >= start]
+    E = E[(E['apply_date'] >= start) & (E['apply_date'] <= end)]
     # 檢查：同一證券同一日事件表因子乘積 ＝ 價格表 event_factor
     g = E.groupby(['security_key', 'apply_date'])['factor'].prod().reset_index()
     gi = dates.get_indexer(g['apply_date']); gn = g['security_key'].map(kix).to_numpy(); ok = gi >= 0
