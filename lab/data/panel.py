@@ -8,7 +8,8 @@ import numpy as np, pandas as pd, pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / 'lab'
-OUT = LAB / 'cache' / 'panel'
+CACHE = Path(os.environ.get('LAB_CACHE') or (LAB / 'cache')).resolve()
+OUT = CACHE / 'panel'
 CFG = tomllib.loads((LAB / 'config.toml').read_text(encoding='utf-8'))
 
 # 欄位：名稱 → (dtype, 預設值)
@@ -25,6 +26,9 @@ def twdata_path():
 
 
 def check_tag(p):
+    if os.environ.get('TWDATA_LIVE') == '1':          # 實盤執行用最新資料（不做研究），記錄提交編號
+        c = subprocess.run(['git', '-C', str(p), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        return f'live@{c or "?"}'
     tag = subprocess.run(['git', '-C', str(p), 'describe', '--tags', '--exact-match'],
                          capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', str(p), 'status', '--porcelain', '--', 'derived'],

@@ -8,7 +8,7 @@
 #           成交額＝未還原收盤 × 股數；產業＝fl_small.py 寫死名單。
 #   fix   ：修正模式。三個偏誤全關；成交額＝成交金額 value；產業＝主檔現況產業別（已知偏誤：現況分類）。
 # 規則開關（預設＝定版規則；關掉＝拿掉該條件，供條件減法與高原檢查）：見 RULES。
-import sys, json, time, warnings
+import os, sys, json, time, warnings
 from pathlib import Path
 import numpy as np, pandas as pd
 
@@ -17,7 +17,7 @@ sys.path.insert(0, str(LAB / 'data')); sys.path.insert(0, str(LAB / 'core'))
 from panel import load as load_panel, peak_mem_mb
 from feat import load_feat
 
-OUT = LAB / 'cache' / 'sig'
+OUT = Path(os.environ.get('LAB_CACHE') or (LAB / 'cache')).resolve() / 'sig'
 EXTRA = {}     # L-123：外部日資料（T × 全部股票），以鍵名從規則引用，避免大陣列寫入 info.json
 MODES = {
     'compat': dict(bias1=True, bias2=True, bias3=True, amt='AMT20', ind='pk'),

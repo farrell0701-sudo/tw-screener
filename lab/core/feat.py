@@ -5,7 +5,7 @@
 #
 # 有效日 VALID ＝ 有成交、未停牌、收盤 > 0、非興櫃（panel 的 TRD & ~EMG）。
 # 只在 VALID 日計算；其他日子為 NaN／False。橫斷面（全市場分位數）的東西不在這裡，在 signals.py。
-import sys, json, time
+import os, sys, json, time
 from pathlib import Path
 import numpy as np, pandas as pd
 from numpy.lib.stride_tricks import sliding_window_view as swv
@@ -14,7 +14,7 @@ LAB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB / 'data'))
 from panel import load as load_panel, peak_mem_mb
 
-OUT = LAB / 'cache' / 'feat'
+OUT = Path(os.environ.get('LAB_CACHE') or (LAB / 'cache')).resolve() / 'feat'
 F32 = ['CA', 'OA', 'HA', 'LA', 'ATR', 'NUM', 'AMT20', 'AMT20V', 'R20', 'S60', 'RRT']
 # AMT20：未還原收盤 × 股數（參考實作，相容模式）；AMT20V：成交金額 value（修正模式，L-113 補充）
 BOOL = ['VALID', 'EV1', 'EV2', 'OLD']

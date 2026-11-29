@@ -2,7 +2,7 @@
 # 用法：from chips import crowd ；crowd(P, F, W) → (TURN_W, MUSE)，皆為 T×N float32。L-114。
 # 規則（tw-data CONTRACT 第 6 節）：籌碼以資料日 date 收盤後可用 → 訊號日 t 用 date ≤ t。
 # 同代碼多段（代碼重用）時，資料放到當日存在（EX）的那一段。
-import sys
+import os, sys
 from pathlib import Path
 import numpy as np, pandas as pd
 
@@ -10,7 +10,7 @@ LAB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB / 'data'))
 from panel import twdata_path
 
-OUT = LAB / 'cache' / 'chips'
+OUT = Path(os.environ.get('LAB_CACHE') or (LAB / 'cache')).resolve() / 'chips'
 
 
 def _staged(name, cols):

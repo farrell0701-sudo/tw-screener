@@ -1,0 +1,19 @@
+{
+ "name": "慢資訊策略（L-158 N10 主 A）",
+ "note": "強勢池、剔除距一年高點最遠 20%、營收 R6 與散戶減少的池內排名平均取前 20%、10 檔補空位、4ATR 移動停損與 120 日上限、跌破大盤多空點縮至 20%。登記：registry_L.md L-157、L-158。",
+ "start": "2010-01-01",
+ "universe": "pool",
+ "rebalance": {"kind": "monthly_first_after_day", "day": 10},
+ "filters": [
+  {"kind": "drop_bottom_pct", "factor": "DH250", "pct": 0.2, "rank_within": "universe"},
+  {"kind": "require_notna", "factor": "R6"}
+ ],
+ "min_candidates": 5,
+ "score": {"kind": "mean_pct_rank", "terms": [{"factor": "R6", "dir": 1}, {"factor": "B4", "dir": -1}]},
+ "select": {"top_pct": 0.2, "min": 1},
+ "portfolio": {"slots": 10, "fill": "vacancy", "no_rebuy_same_period": true, "skip_prob": 0.2},
+ "exit": {"trail_atr": 4, "max_hold": 120},
+ "gate": {"signal": "BEAR_BULLLINE", "bear_scale": 0.2},
+ "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.0015},
+ "paths": 100
+}
