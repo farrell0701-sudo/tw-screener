@@ -1,3 +1,9 @@
+# 書中策略研究線
+
+**2026-11-29 起已搬到私人 repo `farrell0701-sudo/tw-book`**（書中因子與大飆股系統內容不放公開 repo）。新對話請改讀 tw-book 的 CLAUDE.md。
+
+以下為搬遷前的舊交接內容，僅供參考。
+
 # 書中策略研究線（《大飆股 DNA》，2023 年 8 月出版）
 
 新對話接手用。開工前：`git pull origin research/lab` → `python lab/tools/status.py`（報告書線下一個編號）→ 讀 CLAUDE.md → 讀本檔 → 讀 registry_M.md 的 M-256～M-259。
