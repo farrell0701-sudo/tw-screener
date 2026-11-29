@@ -81,6 +81,8 @@
 - 台股資料專案工作說明書：https://claude.ai/artifact/4JBrpBWhQ3QDpk8qqfekZH
 - 慢資訊策略模擬交易計畫：https://claude.ai/artifact/6nsdmSdfKdRn7ouHZ2WRqd
 - 研究日誌：https://claude.ai/artifact/FHTZWGm8T82EcFvufyVkdk
+- 研究週整理（每週日，最新在上）：https://claude.ai/artifact/2keEw9s4PYc8V7gSmtZXxh
+- 盲度表：`lab/BLINDNESS.md`（`python lab/tools/blindness.py` 重新產生）
 - 若 Claude Code 讀不到上述連結，請使用者匯出後放進對話。
 
 ## 8. 提交
