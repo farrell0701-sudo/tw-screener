@@ -10,6 +10,7 @@
 | `live.py` | 模擬交易執行程式：每天收盤後跑，產生明天的單、每日報告、帳本、選股監控。 |
 | `test_kit.py` | 驗收：`slow_info.json` 逐筆重現 L-158（最大差 0）。 |
 | `test_kit_l113.py` | 第二階段驗收：`x1.json`、`v41.json`、`small_combo.json` 逐筆重現 L-113 新基準（含下市 B）。`--quick` 只跑 10 條路徑。 |
+| `test_kit_rules.py` | 第三階段驗收：選股條件由設定檔 `signals.rules` 控制，與原程式逐筆一致（含五個規則變體）。 |
 | `test_live.py` | 驗收：`live.py` 逐日重播＝引擎結果（最大差 0），並輸出選股監控的歷史基準。 |
 | `daily.sh`／`daily.bat` | 每日執行包裝（Mac／Linux、Windows）。 |
 
@@ -19,6 +20,7 @@
 
 - 2026-11-29：`test_kit.py` 通過（L-158 N10 主 A 與 m1.0，100 路徑平均日報酬最大差 0）；`test_live.py` 通過（4,131 日逐日重播最大差 0）。
 - 2026-11-29：`test_kit_l113.py` 通過（X1 51,915 筆、V4.1 92,306 筆逐筆相同，平均日報酬最大差 0；對 L-113 結果檔差 < 2e-9；新基準表相同；下市 B 三種折扣也一致）。
+- 2026-11-29：`test_kit_rules.py` 通過（第三階段：選股條件在設定檔；預設與五個變體都逐筆一致）。
 - 修正 L-158 原程式「第 120 日停牌不出場」錯誤（`maxhold_rule`，見 registry_L.md L-158 補充）。
 
 ## 用設定檔跑回測
@@ -30,7 +32,24 @@ sim = engine.make_sim('small_combo')   # 或 'x1'、'v41'、'slow_info'
 out = sim.run(100)                      # out['paths']：每條路徑日報酬；out['mean']：平均
 ```
 
-每日排名型的注意事項：排名（`RKX`、`RKV`）由 `lab/core/signals.py` 修正模式產生；要改選股條件仍需改 signals.py 的開關，設定檔目前只管組合與出場。只支援修正模式（fix）。
+每日排名型的選股條件寫在設定檔 `signals.rules`（開關名稱與 `lab/core/signals.py` 的 RULES 相同，沒寫的用預設，寫錯會報錯）。引擎依規則雜湊建訊號快取（`lab/cache/sig/kit_*`），排名、ATR%、大盤旗標都取自同一份。只支援修正模式（fix）。
+
+常用開關（定版值）：
+
+| 開關 | 意思 | 定版 |
+|---|---|---|
+| `amt_q` | 可交易池：20 日平均成交額 ≥ 全市場此分位 | 0.20 |
+| `pool_q` | 強勢池：T_ld 池內前 10% | 0.90 |
+| `x_hot`／`hot_q` | X1 剔過熱（20 日漲幅池內前 20%） | true／0.80 |
+| `x_steep`／`steep_up`／`steep_q` | X1 剔最陡（60 日斜率 ≥ 5% 者中前 20%） | true／0.05／0.80 |
+| `x_rank` | X1 排序：both＝½T_ld＋½ΔT_ld10 | both |
+| `v_ind` | V4.1 產業過濾（產業 T_ld 中位數前 50%） | true |
+| `v_ev1`／`v_ev2` | V4.1 事件：布林收斂突破／整理突破 20 日高 | true／true |
+| `v_vol`、`v_thrust`、`v_iakf` | V4.1 波動條件、廣度爆發免除、IAKF 風控 | true |
+| `v_deep`／`deep_thr` | V4.1 剔深回撤 | true／0.236 |
+| `ma` | 大盤均線（X1 閘門、V4.1 空頭模式） | 200 |
+
+下市處理 `delist`：`mode` A（主版本）或 B（跌停鎖死凍結至下市日）、`discount`、`overrides`（主檔缺下市日時暫補的公開日期檔，例 `lab/data/delist_overrides.json`，L-162）。
 
 ## 模擬交易：使用者電腦上的步驟
 

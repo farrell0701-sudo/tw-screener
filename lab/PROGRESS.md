@@ -100,3 +100,5 @@ CLAUDE.md 只留規則與目前狀態；本檔是完整進度原文，需要時�
 - `lab/kit/rank.py`：每日排名補空位型（`kind: daily_rank`）與合併型（`kind: mix`）；設定檔 `lab/strategies/x1.json`、`v41.json`、`small_combo.json`；`engine.make_sim()` 依 kind 選模擬器；因子庫加 float32 價格、RKX／RKV／ATRP、大盤旗標、漲跌停、下市欄位。
 - 驗收 `lab/kit/test_kit_l113.py` 全部通過（L-113 補充）：逐筆相同、平均日報酬差 0、新基準表相同、下市 B 也一致。
 - 觀察：L-113 D2 的 B 差異幾乎全由 3069 缺下市日造成（77／100 路徑 V4.1 永久占一個名額）。
+- 第三階段：選股條件寫進設定檔 `signals.rules`（`lab/kit/data.py` sig_for、`rank.py`）；`test_kit_rules.py` 通過（預設與五個規則變體逐筆一致）。
+- L-162（D2 重做，暫補 3069 下市日 2013-04-29）：B(100%)−A 2016–20 +0.15，仍觸發回報；唯一凍結部位 3069（2011–13），折扣不影響 2016–20 → 差異是路徑分岔。待使用者決定 A／B。
