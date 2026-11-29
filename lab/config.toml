@@ -1,8 +1,9 @@
 # 新引擎設定。資料路徑相對於 repo 根目錄；可用環境變數 TWDATA 覆寫。
 [data]
-twdata = "../tw-data-v1.1"   # tw-data 固定在標籤 v1.1 的資料夾
-tag = "v1.1"                 # 建面板時檢查 git 標籤必須完全相符
+twdata = "../tw-data-v1.1.1" # tw-data 固定在標籤 v1.1.1 的資料夾（L-163）
+tag = "v1.1.1"               # 建面板時檢查 git 標籤必須完全相符
 start = "2004-01-01"         # 2005 起評估，前一年作暖機
+end = "2026-11-13"           # 研究面板截止日：之後是前瞻保留集（CLAUDE.md 第 3 節），只用於驗收
 classes = ["common"]         # 股池只用普通股
 
 [compat]
