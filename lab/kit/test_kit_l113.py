@@ -15,7 +15,7 @@ import sim, evalu as E
 
 QUICK = '--quick' in sys.argv; NP = 10 if QUICK else 100
 import json
-TAG = json.loads((LAB / 'cache' / 'panel' / 'info.json').read_text())['tag']
+TAG = json.loads((LAB / 'cache' / 'panel' / 'info.json').read_text(encoding='utf-8'))['tag']
 REF = {   # 資料標籤 → （基準結果檔、欄名對照、CLAUDE.md 第 4 節基準、全期回撤）
     'v1.1': ('L113', {'X': 'fix_X', 'V': 'fix_V', 'merge': 'fix_merge'},
              {'2005–15': (0.229, -0.252, 0.89), '2016–20': (0.236, -0.094, 2.53), '2021–26': (0.294, -0.113, 2.59)}, -0.264),

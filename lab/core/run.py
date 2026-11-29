@@ -47,13 +47,13 @@ def main(argv):
     script = LAB / 'exp' / f'{key}.py'
     if not script.exists(): sys.exit(f'找不到實驗腳本 {script.relative_to(ROOT)}')
     paths = ['lab/core', 'lab/data', 'lab/exp', 'lab/registry']
-    if subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, text=True).stdout.strip():
+    if subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, encoding='utf-8', errors='replace').stdout.strip():
         subprocess.run(['git', '-C', str(ROOT), 'add', '--', *paths])
         r = subprocess.run(['git', '-C', str(ROOT), 'commit', '-q', '-m', f'lab: {eid} 執行前存檔（程式與登記）',
                             '-m', 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'])
         if r.returncode: sys.exit('執行前存檔失敗（可能被提交前檢查擋下），先處理再執行。')
-    head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'], capture_output=True, encoding='utf-8', errors='replace').stdout.strip()
+    dirty = subprocess.run(['git', '-C', str(ROOT), 'status', '--porcelain', '--', *paths], capture_output=True, encoding='utf-8', errors='replace').stdout.strip()
     sec_txt = reg_section(eid, reg); snap = LAB / 'results' / key / 'registration.md'; reg_note = ''
     if snap.exists():
         old = snap.read_text(encoding='utf-8').split('\n', 2)[2] if snap.read_text(encoding='utf-8').startswith('<!--') else snap.read_text(encoding='utf-8')

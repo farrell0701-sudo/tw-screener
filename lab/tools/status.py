@@ -7,7 +7,7 @@
 import re, json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]; LAB = ROOT / 'lab'
-def git(*a): return subprocess.run(['git', '-C', str(ROOT), *a], capture_output=True, text=True).stdout.strip()
+def git(*a): return subprocess.run(['git', '-C', str(ROOT), *a], capture_output=True, encoding='utf-8', errors='replace').stdout.strip()
 
 try: sys.stdout.reconfigure(encoding='utf-8')
 except Exception: pass
