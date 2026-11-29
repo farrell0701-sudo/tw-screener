@@ -1,0 +1,17 @@
+{
+ "name": "V4.1（定版；L-113 新基準）",
+ "note": "強勢產業內 T_ld 前 10% 的布林收斂突破或整理突破 20 日高事件，波動條件、剔深回撤，依 T_ld 每日排名；4 檔補空位；IAKF 期間不開新倉、持有中遇 IAKF 出場；空頭模式（進場時或當日）跌破進場價 5% 停損；持有 18–22 日（隨機）到期出場。排名由 lab/core/signals.py（修正模式）產生。登記：L-113。",
+ "kind": "daily_rank",
+ "start": "2005-01-01",
+ "rank": "RKV",
+ "entry_block": "IAKF_OFF",
+ "portfolio": {"slots": 4, "daily_drop": 0.2},
+ "exits": [
+  {"kind": "market_flag", "flag": "IAKF_OFF", "min_days": 1, "why": "IAKF"},
+  {"kind": "bear_stop", "flag": "BEAR_MODE", "pct": 0.05, "why": "空頭5%停損"},
+  {"kind": "hold_random", "lo": 18, "hi": 23, "why": "持有期滿"}
+ ],
+ "delist": {"mode": "A"},
+ "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.0015},
+ "paths": 100
+}

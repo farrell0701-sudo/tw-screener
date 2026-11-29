@@ -52,6 +52,14 @@ def _signals(B):
     return B._dbg
 
 
+def _sig(B):
+    """修正模式訊號快取（RKX、RKV、ATRP、每日大盤狀態）；與 lab/core/sim.py make_ctx('fix') 用同一份。"""
+    if not hasattr(B, '_S'):
+        import signals
+        _signals(B); B._S = signals.load_sig('fix')
+    return B._S
+
+
 def f_pool(B): return _full(B, _signals(B)['pool'], False).astype(bool)
 def f_U(B): return _full(B, _signals(B)['U'], False).astype(bool)
 def f_TLD(B): return _full(B, np.asarray(_signals(B)['Tr'], np.float64), np.nan).astype(np.float64)
@@ -97,6 +105,37 @@ def f_BEAR_BULLLINE(B):
     return bull_line(f_TAIEX_P(B), B.dates)
 
 
-FACTORS = {'pool': f_pool, 'U': f_U, 'TLD': f_TLD, 'VALID': f_VALID, 'CA': f_CA, 'CAff': f_CAff, 'OA': f_OA, 'ATR': f_ATR,
+# ---- 每日排名補空位型策略（X1、V4.1；lab/kit/rank.py）用：型別與 lab/core/sim.py make_ctx 完全相同（float32），才能逐筆重現
+def f_CA32(B): return np.asarray(B.F['CA'], np.float32)
+def f_OA32(B): return np.asarray(B.F['OA'], np.float32)
+def f_CAff32(B): return pd.DataFrame(np.asarray(B.F['CA'], np.float32)).ffill().values
+def f_RKX(B): return np.asarray(_sig(B)['RKX'], np.float32)          # X1 每日排名（1＝最好；空值＝非候選）
+def f_RKV(B): return np.asarray(_sig(B)['RKV'], np.float32)          # V4.1 每日排名
+def f_ATRP(B): return np.asarray(_sig(B)['ATRP'], np.float32)        # ATR ÷ 收盤
+def _daily(B, k): return _sig(B)['daily'][k].reindex(B.dates).to_numpy(bool)
+def f_BELOW200(B):
+    """加權指數 < 200 日均線（當日收盤；sim 在 t 日收盤決定 t+1 買，所以等同「前一日」狀態，L-052）。併入 xgate（L-117，預設全 False）。"""
+    return _daily(B, 'below') | _daily(B, 'xgate')
+def f_BEAR_MODE(B): return _daily(B, 'bear_mode')                  # V4.1 空頭模式（200MA 下且非廣度爆發後 20 日）
+def f_IAKF_OFF(B): return _daily(B, 'off')                         # IAKF 向下異常（5 日內）
+def f_LDL(B): return np.asarray(B.P['LDL'], bool)                  # 跌停鎖死（tw-data 旗標）
+def f_LUL(B): return np.asarray(B.P['LUL'], bool)                  # 漲停鎖死
+def f_OSUS(B): return np.asarray(B.P['OSUS'], bool)                # 開盤價可疑
+def f_LAST(B):
+    """最後有效日（之後不再於上市櫃交易；資料最後一日仍有效者＝−1）。同 make_ctx 修正模式。"""
+    V = np.asarray(B.F['VALID']); T_ = V.shape[0]; last = T_ - 1 - V[::-1].argmax(0); has = V.any(0)
+    return np.where(has & (last < T_ - 1), last, -1)
+def f_REL(B):
+    """下市日列號（資料外＝T，永不回收）；下市 B 版本的資金回收日。"""
+    dl = pd.to_datetime(B.P['meta']['delist_date']); d = B.dates; T_ = len(d)
+    rel = np.where(dl.notna(), d.searchsorted(dl.fillna(d[-1]).values), T_)
+    return np.where(rel >= T_, T_, rel)
+def f_STALE20(B): return pd.DataFrame(np.asarray(B.F['VALID'])).rolling(20, min_periods=20).sum().values == 0
+
+
+FACTORS = {'CA32': f_CA32, 'OA32': f_OA32, 'CAff32': f_CAff32, 'RKX': f_RKX, 'RKV': f_RKV, 'ATRP': f_ATRP,
+           'BELOW200': f_BELOW200, 'BEAR_MODE': f_BEAR_MODE, 'IAKF_OFF': f_IAKF_OFF, 'LDL': f_LDL, 'LUL': f_LUL, 'OSUS': f_OSUS,
+           'LAST': f_LAST, 'REL': f_REL, 'STALE20': f_STALE20}
+FACTORS |= {'pool': f_pool, 'U': f_U, 'TLD': f_TLD, 'VALID': f_VALID, 'CA': f_CA, 'CAff': f_CAff, 'OA': f_OA, 'ATR': f_ATR,
            'DH250': f_DH250, 'R6': f_R6, 'B4': f_B4, 'LASTV': f_LASTV, 'TAIEX_P': f_TAIEX_P, 'TAIEX_TR_RET': f_TAIEX_TR_RET,
            'BEAR_BULLLINE': f_BEAR_BULLLINE}

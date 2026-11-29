@@ -14,9 +14,21 @@ def load_spec(path_or_name):
     p = Path(path_or_name)
     if not p.suffix: p = LAB / 'strategies' / f'{path_or_name}.json'
     S = json.loads(p.read_text(encoding='utf-8'))
+    if S.get('kind') in ('daily_rank', 'mix'): return S     # 每日排名型與合併型由 rank.py 檢查欄位
     bad = set(S) - KNOWN
     if bad: raise ValueError(f'設定檔有引擎不認得的欄位：{sorted(bad)}')
     return S
+
+
+def make_sim(path_or_name, B=None):
+    """依設定檔 kind 建立模擬器：monthly（預設，slow_info 型）→ Sim；daily_rank → rank.RankSim；mix → rank.MixSim。"""
+    S = load_spec(path_or_name) if not isinstance(path_or_name, dict) else path_or_name
+    k = S.get('kind', 'monthly')
+    if k == 'monthly': return Sim(S, B)
+    import rank
+    if k == 'daily_rank': return rank.RankSim(S, B)
+    if k == 'mix': return rank.MixSim(S, B)
+    raise ValueError(f'未支援的 kind：{k}')
 
 
 def rebalance_days(B, S, t0):

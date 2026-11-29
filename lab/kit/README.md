@@ -5,18 +5,32 @@
 | 檔案 | 用途 |
 |---|---|
 | `data.py` | 因子庫：`FACTORS` 裡每個因子只算一次，快取在 `$LAB_CACHE/kit/`。新因子＝加一個計算函數。 |
-| `engine.py` | 通用組合模擬：讀設定檔 → 每期名單 → 補空位 → 移動停損／持有上限 → 大盤縮放。未支援的設定欄位會報錯。 |
+| `engine.py` | 通用組合模擬（月排序型，`kind` 省略或 `monthly`）：讀設定檔 → 每期名單 → 補空位 → 移動停損／持有上限 → 大盤縮放。未支援的設定欄位會報錯。`make_sim(設定檔)` 依 `kind` 自動選模擬器。 |
+| `rank.py` | 每日排名補空位型（`kind: daily_rank`，X1、V4.1）與合併型（`kind: mix`，每月再平衡）。出場規則依 `exits` 列出順序檢查，種類見檔頭說明。 |
 | `live.py` | 模擬交易執行程式：每天收盤後跑，產生明天的單、每日報告、帳本、選股監控。 |
 | `test_kit.py` | 驗收：`slow_info.json` 逐筆重現 L-158（最大差 0）。 |
+| `test_kit_l113.py` | 第二階段驗收：`x1.json`、`v41.json`、`small_combo.json` 逐筆重現 L-113 新基準（含下市 B）。`--quick` 只跑 10 條路徑。 |
 | `test_live.py` | 驗收：`live.py` 逐日重播＝引擎結果（最大差 0），並輸出選股監控的歷史基準。 |
 | `daily.sh`／`daily.bat` | 每日執行包裝（Mac／Linux、Windows）。 |
 
-策略設定檔放在 `lab/strategies/`（目前：`slow_info.json`）。改策略＝改設定檔；加因子＝在 `data.py` 加一個函數。
+策略設定檔放在 `lab/strategies/`（目前：`slow_info.json`、`x1.json`、`v41.json`、`small_combo.json`）。改策略＝改設定檔；加因子＝在 `data.py` 加一個函數。
 
 ## 驗收紀錄
 
 - 2026-11-29：`test_kit.py` 通過（L-158 N10 主 A 與 m1.0，100 路徑平均日報酬最大差 0）；`test_live.py` 通過（4,131 日逐日重播最大差 0）。
+- 2026-11-29：`test_kit_l113.py` 通過（X1 51,915 筆、V4.1 92,306 筆逐筆相同，平均日報酬最大差 0；對 L-113 結果檔差 < 2e-9；新基準表相同；下市 B 三種折扣也一致）。
 - 修正 L-158 原程式「第 120 日停牌不出場」錯誤（`maxhold_rule`，見 registry_L.md L-158 補充）。
+
+## 用設定檔跑回測
+
+```python
+import sys; sys.path.insert(0, 'lab/kit')
+import engine
+sim = engine.make_sim('small_combo')   # 或 'x1'、'v41'、'slow_info'
+out = sim.run(100)                      # out['paths']：每條路徑日報酬；out['mean']：平均
+```
+
+每日排名型的注意事項：排名（`RKX`、`RKV`）由 `lab/core/signals.py` 修正模式產生；要改選股條件仍需改 signals.py 的開關，設定檔目前只管組合與出場。只支援修正模式（fix）。
 
 ## 模擬交易：使用者電腦上的步驟
 

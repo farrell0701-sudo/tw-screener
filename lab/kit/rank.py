@@ -1,0 +1,193 @@
+# 每日排名補空位型策略（X1、V4.1 等）：設定檔 kind＝"daily_rank"；合併多個子策略：kind＝"mix"。
+# 第二階段驗收：x1.json、v41.json、small_combo.json 逐筆重現 L-113 新基準（lab/kit/test_kit_l113.py）。
+#
+# 每日流程（t 日；與 lab/core/sim.py 修正模式逐行對應）：
+#   1. 下市 B 凍結部位在下市日回收。
+#   2. 執行昨天排定的賣單（跌停鎖死、停牌、開盤無價且不可疑 → 留到下次）。
+#   3. 執行昨天排定的買單（開盤＋滑價；漲停鎖死、停牌、開盤可疑不買）；每檔＝買前淨值 ÷ 名額。
+#   4. 最後有效日：下市 A 以收盤出清；B 且跌停鎖死者凍結。
+#   5. 收盤估值；依 exits 的順序檢查出場（第一個成立者），排定明天賣。停牌日只檢查時間類出場。
+#   6. 有空位且 entry_block 為假：當日候選（rank 非空值）每檔以 daily_drop 機率略過，依排名補滿空位，排定明天買。
+#
+# exits 支援的種類（依列出順序檢查）：
+#   trail_atr_pct  k、lo、hi：移動停損，寬度＝k × 進場前一日 ATR%，限 lo–hi（ATR% 缺值＝lo）；最高價含進場價。
+#   breakeven      trigger、floor：最高收盤曾 ≥ 進場價 ×(1＋trigger) 後，收盤 < 進場價 ×(1＋floor) 出場。
+#   max_hold       days：持有第 days 日（含進場日）出場。時間類（停牌日也檢查）。
+#   market_flag    flag、min_days：大盤旗標為真且已持有 ≥ min_days 日出場。時間類。
+#   bear_stop      flag、pct：進場前一日或當日旗標為真時，收盤 < 進場價 ×(1−pct) 出場。
+#   hold_random    lo、hi：進場時抽持有天數 lo～hi−1（含進場日），到期出場。時間類。
+import numpy as np, pandas as pd
+from data import Base
+
+KNOWN = {'name', 'note', 'kind', 'start', 'rank', 'entry_block', 'portfolio', 'exits', 'delist', 'costs', 'paths'}
+EXITS = {'trail_atr_pct', 'breakeven', 'max_hold', 'market_flag', 'bear_stop', 'hold_random'}
+TIMED = {'max_hold', 'market_flag', 'hold_random'}
+
+
+def check_spec(S):
+    bad = set(S) - KNOWN
+    if bad: raise ValueError(f'設定檔有引擎不認得的欄位：{sorted(bad)}')
+    for e in S['exits']:
+        if e['kind'] not in EXITS: raise ValueError(f"未支援的出場：{e['kind']}")
+    if S.get('delist', {}).get('mode', 'A') not in ('A', 'B'): raise ValueError('delist.mode 只支援 A、B')
+    bp = set(S['portfolio']) - {'slots', 'daily_drop'}
+    if bp: raise ValueError(f'portfolio 有引擎不認得的欄位：{sorted(bp)}')
+
+
+class RankSim:
+    def __init__(self, S, B=None):
+        check_spec(S); self.S = S; self.B = B or Base(); B = self.B
+        self.dates = B.dates; self.T = B.T; self.codes = B.keys
+        self.s0 = int(self.dates.searchsorted(pd.Timestamp(S['start'])))
+        g = B.get
+        self.Ov, self.CA, self.Cf, self.VALID = g('OA32'), g('CA32'), g('CAff32'), g('VALID')
+        self.ATRP, self.RK = g('ATRP'), g(S['rank'])
+        self.LD, self.LU, self.OSUS = g('LDL'), g('LUL'), g('OSUS')
+        self.LAST, self.REL, self.STALE = g('LAST'), g('REL'), g('STALE20')
+        self.block = np.asarray(g(S['entry_block']), bool) if S.get('entry_block') else np.zeros(self.T, bool)
+        self.flags = {e['flag']: np.asarray(g(e['flag']), bool) for e in S['exits'] if 'flag' in e}
+        c = S['costs']; self.FEE, self.TAX, self.SLIP = c['fee'], c['tax'], c['slip']
+        dl = S.get('delist', {'mode': 'A'}); self.dmode = dl.get('mode', 'A'); self.disc = dl.get('discount', 0.0)
+
+    def _sellable(self, t, j):
+        return self.VALID[t, j] and not self.LD[t, j] and (np.isfinite(self.Ov[t, j]) or self.OSUS[t, j])
+
+    def _sellpx(self, t, j):
+        return (self.CA[t, j] if self.OSUS[t, j] or not np.isfinite(self.Ov[t, j]) else self.Ov[t, j]) * (1 - self.SLIP)
+
+    def _buyable(self, t, j):
+        px = self.Ov[t, j]
+        if np.isnan(px) or self.LU[t, j]: return False
+        return bool(self.VALID[t, j]) and not self.OSUS[t, j]
+
+    def _init(self, p, t, j, rng):
+        """進場時依出場規則記錄所需狀態（t＝進場日；訊號日＝t−1）。"""
+        for e in self.S['exits']:
+            k = e['kind']
+            if k == 'trail_atr_pct':
+                d = self.ATRP[t - 1, j] * e['k']; p['d'] = e['lo'] if not np.isfinite(d) else min(max(d, e['lo']), e['hi']); p['hi'] = p['px']
+            elif k == 'bear_stop': p['bear'] = bool(self.flags[e['flag']][t - 1]); p['vd'] = e['pct']
+            elif k == 'hold_random': p['hold'] = int(rng.integers(e['lo'], e['hi']))
+
+    def _exit(self, p, t, j, cc, timed_only):
+        held = t - p['t0'] + 1
+        for e in self.S['exits']:
+            k = e['kind']
+            if timed_only and k not in TIMED: continue
+            if k == 'trail_atr_pct':
+                if cc < p['hi'] * (1 - p['d']): return e['why']
+            elif k == 'breakeven':
+                if p['hi'] >= p['px'] * (1 + e['trigger']) and cc < p['px'] * (1 + e['floor']): return e['why']
+            elif k == 'max_hold':
+                if held >= e['days']: return e['why']
+            elif k == 'market_flag':
+                if self.flags[e['flag']][t] and t - p['t0'] >= e['min_days']: return e['why']
+            elif k == 'bear_stop':
+                if (self.flags[e['flag']][t] or p['bear']) and cc < p['px'] * (1 - p['vd']): return e['why']
+            elif k == 'hold_random':
+                if held >= p['hold']: return e['why']
+        return None
+
+    def path(self, p_, end=None, ban=None):
+        """第 p_ 條擾動路徑：起始日錯開 p_ mod 20、種子 1000＋p_、每日候選以 daily_drop 機率略過（L-113 1b）。
+        回傳（日報酬 Series、交易紀錄 list、持股比例 Series）；交易紀錄欄位同 lab/core/sim.py。"""
+        S = self.S; n = S['portfolio']['slots']; drop = S['portfolio'].get('daily_drop', 0.0)
+        rng = np.random.default_rng(1000 + p_); dates = self.dates; T_ = self.T if end is None else end
+        s0 = self.s0 + p_ % 20; Ov, Cf, CA, RK, VALID = self.Ov, self.Cf, self.CA, self.RK, self.VALID
+        FEE, TAX, SLIP = self.FEE, self.TAX, self.SLIP
+        cash = 1.0; pos = {}; sell, buy = {}, []; eq = np.full(self.T, np.nan); ex = np.full(self.T, np.nan); tr = []
+        trail = any(e['kind'] == 'trail_atr_pct' for e in S['exits'])
+
+        def close(j, p, t, px, why):
+            cash_in = p['sh'] * px * (1 - FEE - TAX)
+            tr.append((self.codes[j], dates[p['t0']], dates[t], p['own'] / p['E'], cash_in / p['own'] - 1, t - p['t0'], why, p['st'], p.get('lk', False)))
+            return cash_in
+
+        def val(p, j, t): return p['sh'] * (p['val'] if p.get('dead') else Cf[t, j])
+
+        for t in range(s0, T_):
+            for j in [j for j, p in pos.items() if p.get('dead') and t >= p['rel']]:
+                p = pos.pop(j); cash += close(j, p, t, p['val'], '下市回收')
+            keep = {}
+            for j, why in sell.items():
+                if j not in pos or pos[j].get('dead'): continue
+                if not self._sellable(t, j): keep[j] = why; continue
+                p = pos.pop(j); cash += close(j, p, t, self._sellpx(t, j), why)
+            if buy:
+                E = cash + sum(val(p, j, t - 1) for j, p in pos.items())
+                for j in buy:
+                    if j in pos or len(pos) >= n: continue
+                    if not self._buyable(t, j): continue
+                    px = Ov[t, j] * (1 + SLIP); own = min(E / n * 1.0, cash)
+                    if own <= 0: break
+                    p = dict(sh=own * (1 - FEE) / px, t0=t, px=px, own=own, E=E, st=False)
+                    self._init(p, t, j, rng); pos[j] = p; cash -= own
+            sell, buy = keep, []
+            for j in [j for j in pos if self.LAST[j] == t and not pos[j].get('dead')]:
+                p = pos[j]; lk = bool(self.LD[t, j]); p['lk'] = lk
+                if self.dmode == 'B' and lk: p['dead'] = True; p['val'] = CA[t, j] * (1 - self.disc); p['rel'] = self.REL[j]
+                else: pos.pop(j); cash += close(j, p, t, CA[t, j] * (1 - SLIP), '下市出清'); sell.pop(j, None)
+            mv_ = sum(val(p, j, t) for j, p in pos.items()); eq[t] = cash + mv_; ex[t] = mv_ / eq[t]
+            for j, p in pos.items():
+                if p.get('dead'): continue
+                if self.STALE[t, j]: p['st'] = True
+                if not VALID[t, j]:
+                    w = self._exit(p, t, j, None, True)
+                    if w: sell[j] = w
+                    continue
+                cc = CA[t, j]
+                if np.isnan(cc): continue
+                if trail: p['hi'] = max(p['hi'], cc)
+                w = self._exit(p, t, j, cc, False)
+                if w: sell[j] = w
+            free = n - len(pos) + len(set(sell) & set(pos))
+            if free > 0 and not self.block[t]:
+                cnd = np.where(~np.isnan(RK[t]))[0]
+                if ban is not None: cnd = cnd[~np.isin(cnd, ban)]
+                if drop: cnd = cnd[rng.random(len(cnd)) >= drop]
+                buy = [j for j in cnd[np.argsort(RK[t, cnd])] if j not in pos and j not in sell][:free]
+        for j, p in pos.items():
+            close(j, p, T_ - 1, p['val'] if p.get('dead') else Cf[T_ - 1, j] * (1 - SLIP), '期末未平倉')
+        return (pd.Series(eq, index=dates).dropna().pct_change().fillna(0), tr, pd.Series(ex, index=dates).dropna())
+
+    def run(self, npaths=None, **kw):
+        npaths = npaths or self.S.get('paths', 100)
+        R = [self.path(p, **kw) for p in range(npaths)]
+        return dict(paths=[r for r, _, _ in R], trades=[t for _, t, _ in R], expo=[x for _, _, x in R],
+                    mean=pd.concat([r for r, _, _ in R], axis=1).fillna(0).mean(axis=1))
+
+
+def mix_series(parts, weights):
+    """各子帳戶日報酬合併，每月第一個交易日再平衡回目標權重（同 lab/core/sim.py mix）。"""
+    al = pd.concat(parts, axis=1).fillna(0); v = list(weights); out = np.empty(len(al))
+    m = al.index.to_period('M'); R = al.values
+    for i in range(len(al)):
+        if i > 0 and m[i] != m[i - 1]:
+            tot = 0.0
+            for x in v: tot += x
+            v = [tot * w for w in weights]
+        prev = 0.0
+        for x in v: prev += x
+        v = [x * (1 + R[i, k]) for k, x in enumerate(v)]
+        now = 0.0
+        for x in v: now += x
+        out[i] = now / prev - 1
+    return pd.Series(out, index=al.index)
+
+
+class MixSim:
+    def __init__(self, S, B=None):
+        from engine import load_spec
+        bad = set(S) - {'name', 'note', 'kind', 'parts', 'rebalance', 'paths'}
+        if bad: raise ValueError(f'設定檔有引擎不認得的欄位：{sorted(bad)}')
+        if S.get('rebalance') != 'monthly_first_day': raise ValueError('mix 只支援 rebalance＝monthly_first_day')
+        self.S = S; self.B = B or Base()
+        self.subs = [RankSim(load_spec(p['spec']), self.B) for p in S['parts']]
+        self.w = [p['weight'] for p in S['parts']]
+        if abs(sum(self.w) - 1) > 1e-12: raise ValueError('mix 權重合計必須為 1')
+
+    def run(self, npaths=None, **kw):
+        npaths = npaths or self.S.get('paths', 100)
+        subs = [s.run(npaths, **kw) for s in self.subs]
+        paths = [mix_series([o['paths'][i] for o in subs], self.w) for i in range(npaths)]
+        return dict(paths=paths, parts=subs, mean=pd.concat(paths, axis=1).fillna(0).mean(axis=1))
