@@ -47,8 +47,15 @@ def _full(B, a, fill):
 def _signals(B):
     if not hasattr(B, '_dbg'):
         import signals
-        signals.build('fix', mode='fix', P=B.P, F=B.F)
-        S = signals.compute('fix', P=B.P, F=B.F); B._dbg = S['_dbg']; B._cols = B._dbg['cols']; del S
+        S = signals.compute('fix', P=B.P, F=B.F); B._dbg = S['_dbg']; B._cols = B._dbg['cols']
+        # fix 快取只在過期時重寫（比面板舊、或規則不同）：同一程序可能已映射這些檔，Windows 不能覆寫映射中的檔（2026-11-29）
+        inf = signals.OUT / 'fix' / 'info.json'; pin = LAB / 'cache' / 'panel' / 'info.json'
+        fresh = False
+        if inf.exists() and pin.exists() and inf.stat().st_mtime >= pin.stat().st_mtime:
+            old = json.loads(inf.read_text(encoding='utf-8')).get('rules')
+            fresh = json.dumps(old, sort_keys=True, default=str) == json.dumps(S['rules'], sort_keys=True, default=str)
+        if not fresh: signals.save('fix', S)
+        del S
     return B._dbg
 
 
@@ -116,6 +123,8 @@ def sig_for(B, rules=None, force=False):
     h = hashlib.sha1(json.dumps(full, sort_keys=True, default=str).encode()).hexdigest()[:10]
     name = f'kit_{B.stamp}_{h}'
     if not hasattr(B, '_sigs'): B._sigs = {}
+    if force and name in B._sigs:                                # 先放掉舊映射（Windows 不能覆寫映射中的檔）
+        import gc; B._sigs.pop(name); gc.collect()
     if force or name not in B._sigs:                             # force：每次都重建（M-261 換產業標籤時用）
         if not (signals.OUT / name / 'info.json').exists() or force:
             for old in signals.OUT.glob('kit_*'):                 # 面板重建後，舊面板的訊號快取作廢

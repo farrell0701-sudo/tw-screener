@@ -201,6 +201,12 @@ def compute(mode='compat', P=None, F=None, **sw):
 def build(name='compat', mode=None, P=None, F=None, **sw):
     """name：快取資料夾名稱；mode：MODES 的鍵或自訂 dict（預設＝name）；sw：規則開關。"""
     t0 = time.time(); r = compute(mode or name, P=P, F=F, **sw)
+    return save(name, r, t0)
+
+
+def save(name, r, t0=None):
+    """compute() 的結果寫入快取資料夾 name（build 的後半段；積木式引擎直接用，避免重算）。"""
+    t0 = t0 or time.time()
     d = OUT / name; d.mkdir(parents=True, exist_ok=True)
     for k in ('RKX', 'RKV', 'ATRP'): np.save(d / f'{k}.npy', r[k])
     r['daily'].reset_index(names='date').to_parquet(d / 'daily.parquet', index=False)

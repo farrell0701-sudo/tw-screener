@@ -58,9 +58,11 @@ def crowd(P, F, W=20):
     """回傳 (TURN_W, MUSE)。TURN_W＝近 W 個市場交易日的平均成交股數（只計有效日，至少 0.75W 日）÷ 發行股數。"""
     need = [OUT / 'MUSE.npy', OUT / 'SHR.npy']
     ok = all(p.exists() for p in need)
-    if ok:
-        MUSE = np.load(need[0], mmap_mode='r')
-        ok = MUSE.shape == P['C'].shape and (OUT / 'info.txt').read_text(encoding='utf-8').startswith(f"panel {P['info'].get('built')} ")
+    if ok:   # 只讀檔頭取形狀：不可保持記憶體映射，否則 Windows 無法覆寫（Errno 22，2026-11-29）
+        with open(need[0], 'rb') as fh:
+            ver = np.lib.format.read_magic(fh)
+            shp = (np.lib.format.read_array_header_1_0(fh) if ver == (1, 0) else np.lib.format.read_array_header_2_0(fh))[0]
+        ok = shp == P['C'].shape and (OUT / 'info.txt').read_text(encoding='utf-8').startswith(f"panel {P['info'].get('built')} ")
     if not ok: build(P)
     MUSE = np.load(OUT / 'MUSE.npy'); SHR = np.load(OUT / 'SHR.npy')
     V = np.where(np.asarray(F['VALID']), np.asarray(P['V'], np.float32), np.nan)
