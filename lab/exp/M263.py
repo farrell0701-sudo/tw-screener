@@ -166,7 +166,7 @@ def main():
     L.append('| 換股日 | 持股 | 名單報酬 | 同期大盤 | 下跌占比 | 跌≥10% | 最差3檔占虧損 | 兩兩相關 | 最大產業（占比；現行分類） | S1 換股日 |')
     L.append('|---|---|---|---|---|---|---|---|---|---|')
     for t, m in bad.iterrows():
-        L.append(f"| {t:%Y-%m-%d} | {m.n:.0f} | {m.ret:+.1%} | {m.tr:+.1%} | {m.neg:.0%} | {m.big:.0%} | {m.w3:.0%} | {m.corr:.2f} | {m.topname}（{m.topind:.0%}） | {'空' if ST['S1 MA200'].get(t, False) else '多'} |")
+        L.append(f"| {t:%Y-%m-%d} | {m.n:.0f} | {m.ret:+.1%} | {m.tr:+.1%} | {m.neg:.0%} | {m.big:.0%} | {m.w3:.0%} | {m['corr']:.2f} | {m.topname}（{m.topind:.0%}） | {'空' if ST['S1 MA200'].get(t, False) else '多'} |")
     # 回撤段層級
     L.append('\n### 回撤段層級：段內（前高 → 谷底）持有的每檔股票在重疊期間的報酬\n')
     L.append('| # | 前高 → 谷底 | 持股次數 | 下跌占比 | 跌≥10%占比 | 個股中位數 | 同期大盤 |'); L.append('|---|---|---|---|---|---|---|')
