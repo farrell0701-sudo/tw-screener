@@ -11,7 +11,7 @@ from M271 import auc
 F0 = {'ru': '距 200 日低點漲幅', 'dlow': '距 200 日低點天數', 'h250': '收盤 ÷ 250 日最高', 'r20': '20 日報酬', 'r60': '60 日報酬',
       'r120': '120 日報酬', 'ma200': '收盤 ÷ 200 日均線', 'tld': 'T_ld 百分位', 'wr': 'W%R50（低＝貼高）', 'atrp': 'ATR%（波動）',
       'atrc': 'ATR 收縮', 'vol': '成交額放大', 'amt': '成交額規模', 'mdd60': '前 60 日最大回撤', 'nX': '過去 12 次曾在 X 次數',
-      'r4': 'R4 營收創高', 'r1': 'R1 單月年增'}
+      'rv4': 'R4 營收創高', 'rv1': 'R1 單月年增'}
 F1 = {'m1ret': '第一個月報酬', 'm1mdd': '月內最大回撤', 'm1pos': '月底收盤 ÷ 月內最高', 'm1wr': '月底 W%R50', 'm1dtld': '第一個月 ΔT_ld',
       'm1vol': '第一個月成交額 ÷ 選入前', 'stillX': '下一換股日仍在 X'}
 
@@ -22,7 +22,7 @@ def main():
     CA = np.asarray(B.F['CA'], np.float64); HA = np.asarray(B.F['HA'], np.float64); ATR = np.asarray(B.F['ATR'], np.float64)
     AMT = np.asarray(B.F['AMT20V'], np.float64); Tr = C.Tr; Cf, OA = S.Cf, S.OA
     RF = M120.rev_factors(); REV = {}
-    for k_, nm in (('r4', 'R4 營收創高'), ('r1', 'R1 單月年增')):
+    for k_, nm in (('rv4', 'R4 營收創高'), ('rv1', 'R1 單月年增')):
         X = RF[nm]; X.columns = X.columns.astype(str); REV[k_] = X
     kidx = {d[t]: k for k, t in enumerate(C.rd)}; candset = {}
     def cs(k):
