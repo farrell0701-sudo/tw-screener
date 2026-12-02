@@ -1,6 +1,6 @@
 # L-168：X（L-165）延長持有期 3／6 個月 × 汰弱（W4 營收轉弱、W1 跌破 60 日均線）（3 組種子 × 100 路徑；評估到 2024-12-31）。計 8 個變體。
 # 執行：python lab/core/run.py L-168
-import sys, os
+import sys
 from pathlib import Path
 import numpy as np, pandas as pd
 LAB = Path(__file__).resolve().parents[1]
@@ -75,16 +75,8 @@ class Ext(L165.P1c):
         return pd.Series(ret[self.t0:T], index=self.dates[self.t0:T]), (ntr, float(np.mean(nh)), float(np.mean(ex)))
 
 
-_S = None
-def _work(args):
-    p, v, sb = args; return _S.path(p, v, sb)
-
-
 def run_all(S, v):
-    import multiprocessing as mp
-    global _S; _S = S
-    jobs = [(p, v, sb) for sb in SEEDS for p in range(NP)]
-    with mp.get_context('fork').Pool(os.cpu_count()) as pool: R = pool.map(_work, jobs, chunksize=10)
+    R = [S.path(p, v, sb) for sb in SEEDS for p in range(NP)]
     return [r for r, _ in R], np.mean([x[0] for _, x in R]), np.mean([x[1] for _, x in R]), np.mean([x[2] for _, x in R])
 
 
