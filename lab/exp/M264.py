@@ -218,11 +218,9 @@ def plots(RU, BT, AN, cols):
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.6), sharey=False)
     for k, (col, ttl) in enumerate((('s', 'L-165'), ('m', '加權報酬指數'))):
         x = RU[col].clip(-0.3, 0.6); bins = np.linspace(-0.3, 0.6, 37)
-        ax[k].hist(x[~RU.bear], bins=bins, color=BLUE, alpha=0.85, label=f'多頭區段（{(~RU.bear).sum()} 段）', edgecolor='white', linewidth=1)
-        ax[k].hist(x[RU.bear], bins=bins, color=ORANGE, alpha=0.75, label=f'空頭區段（{RU.bear.sum()} 段）', edgecolor='white', linewidth=1)
-        for b, c in ((False, BLUE), (True, ORANGE)):
-            m = RU[RU.bear == b][col].median(); ax[k].axvline(m, color=c, lw=2, ls='--')
-            ax[k].text(m, ax[k].get_ylim()[1] * (0.93 if b else 0.83), f' 中位數 {m:+.1%}', color=INK, fontsize=10)
+        mb, me = RU[~RU.bear][col].median(), RU[RU.bear][col].median()
+        ax[k].hist(x[~RU.bear], bins=bins, color=BLUE, alpha=0.85, label=f'多頭區段（{(~RU.bear).sum()} 段；中位數 {mb:+.1%}）', edgecolor='white', linewidth=1)
+        ax[k].hist(x[RU.bear], bins=bins, color=ORANGE, alpha=0.75, label=f'空頭區段（{RU.bear.sum()} 段；中位數 {me:+.1%}）', edgecolor='white', linewidth=1)
         ax[k].axvline(0, color=INK2, lw=1)
         ax[k].set_title(f'{ttl}：每個多空點區段的累積報酬', color=INK, loc='left'); ax[k].set_xlabel('區段累積報酬（超過 ±範圍者截在邊界）')
         ax[k].xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0)); ax[k].grid(axis='y', color='#eeeeee')
