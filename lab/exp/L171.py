@@ -123,7 +123,7 @@ def main():
         for em in ('E0', 'E1', 'E2'): R[(sn, em)] = run(sv, em)
     # 基準重現檢查：E0 X 與 L-165 原程式
     orig = [L165.P1c.path(S, p, 20.0, sb) for sb in SEEDS[:1] for p in range(5)]
-    chk = max(float((a - b[0]).abs().max()) for a, b in zip(orig, R[('X（L-165）', 'E0')][:5]))
+    chk = max(float((a[0] - b[0]).abs().max()) for a, b in zip(orig, R[('X（L-165）', 'E0')][:5]))
     T = {k: seg([r for r, _ in v], trp) for k, v in R.items()}
     L = ['# L-171：X 線模擬接上漲跌停鎖死與開盤可疑（3 組種子 × 100 路徑中位數；到 2024-12-31）\n']
     L.append(f'- 基準重現：E0 與 L-165 原程式前 5 條路徑日報酬最大差 {chk:.1e}（應為 0）\n')
