@@ -32,7 +32,8 @@ class Conc(L165.P1c):
             if t in RD and t >= s0 - 1:
                 if snap is not None:
                     sj, v0, e0 = snap; ok = sh[sj] > 0
-                    if ok.any(): worst.append(float(((sh[sj][ok] * Cf[t, sj][ok]) - v0[ok]).min() / e0))
+                    x_ = (sh[sj] * Cf[t, sj] - v0)[ok]
+                    if ok.any() and np.isfinite(x_).any(): worst.append(float(np.nanmin(x_) / e0))
                 c = self.cands(t, 20.0)
                 if mode == 'pool': c = c[self.pool[t, c]]
                 c = c[rng.random(len(c)) >= SKIP]
@@ -54,7 +55,7 @@ class Conc(L165.P1c):
                     sc = min(1.0, cash / tot) if tot > 0 else 0.0
                     sh[buy] += d[buy] * sc; cash -= tot * sc
                 newh = sh > 0; nh.append(int(newh.sum())); zero += int(n == 0); nreb += 1
-                sj = np.nonzero(newh)[0]; snap = (sj, sh[sj] * OA[i, sj], cash + float((sh[sj] * OA[i, sj]).sum()))
+                sj = np.nonzero(newh)[0]; pv_ = np.where(tradable[sj], OA[i, sj], Cf[t, sj]); snap = (sj, sh[sj] * pv_, cash + float((sh[sj] * pv_).sum()))
             held = sh > 0
             val = float((sh[held] * Cf[i, held]).sum()); eq = cash + val
             ex.append(val / eq if eq > 0 else 0.0)
