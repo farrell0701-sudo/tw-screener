@@ -24,6 +24,8 @@ class XVar(L171.XFix):
         if opt == 'top10':
             w = np.zeros(n); o = np.argsort(-np.nan_to_num(self.Tr[t, c], nan=-1e9))[:10]; w[o] = 0.10
             self.log.append(dict(t=t, n=n, bind=n > 10, exp=w.sum(), mx=w.max())); return w
+        if k != 1.0 and opt is None:                                   # L-169 趨勢股加權：沿用 L171.XFix（2026-12-04 修正：原版忽略 k）
+            w = L171.XFix.weights(self, t, c, (mode, m, k)); self.log.append(dict(t=t, n=n, bind=False, exp=w.sum(), mx=w.max())); return w
         w = np.full(n, 1.0 / max(n, m))
         if opt == 'ind40':
             g = self.IND[c]; tot0 = w.sum(); cut = []
