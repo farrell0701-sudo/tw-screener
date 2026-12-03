@@ -27,7 +27,7 @@ def roll_max(A, n, f=np.fmax):
 def main():
     B = Base(); S = L171.XFix(B); d = pd.DatetimeIndex(B.dates); T = len(d)
     z = np.load(LAB / 'results/L174/series.npz', allow_pickle=True)
-    xm = pd.Series(z['values'][:, list(z['names']).index('X')], index=pd.DatetimeIndex(z['dates'])).loc[:END]
+    xm = pd.Series(z['values'][:, list(z['names']).index('X')], index=pd.to_datetime(z['dates'], unit='D')).loc[:END]
     CA = np.asarray(B.F['CA'], np.float64); V = np.asarray(B.F['VALID'], bool); CA[~V] = np.nan
     _, U, _ = M264.sig_arrays(B); U = np.asarray(U, bool)
     ma20, ma50 = roll_mean(CA, 20), roll_mean(CA, 50)
