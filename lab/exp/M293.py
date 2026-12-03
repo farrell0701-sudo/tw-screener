@@ -50,7 +50,7 @@ def main():
         z = q.copy(); z['gb'] = pd.cut(z.nlu, [-1, 0, 2, 100], labels=['0 天', '1–2 天', '≥3 天'])
         gg = z.groupby('gb', observed=True).agg(n=('r', 'size'), mean=('r', 'mean'), med=('r', 'median'), lt=('r', lambda s: (s < LT).mean()), rt=('r', lambda s: (s > RT).mean()))
         L.append('\n| 漲停天數 | 筆數 | 平均月報酬 | 中位數 | 左尾 | 右尾 |'); L.append('|---|---|---|---|---|---|')
-        for ix, r_ in gg.iterrows(): L.append(f'| {ix} | {r_.n} | {r_["mean"]:+.2%} | {r_.med:+.2%} | {r_.lt:.1%} | {r_.rt:.1%} |')
+        for ix, r_ in gg.iterrows(): L.append(f'| {ix} | {r_['n']:.0f} | {r_['mean']:+.2%} | {r_['med']:+.2%} | {r_['lt']:.1%} | {r_['rt']:.1%} |')
     E, Cf = '探索：奇數 2005–15', '確認：偶數 2005–15'; nom, conf, cut = [], [], []
     for c in FS:
         e = res.get((E, c))
