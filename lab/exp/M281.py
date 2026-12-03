@@ -113,8 +113,8 @@ def main():
     for r in T1.itertuples():
         j = key.get(r.code)
         if j is None: continue
-        a0, a1 = d.get_loc(r.d0), d.get_loc(r.d1)
-        for i in range(a0, a1):
+        i_0, i_1 = d.get_loc(r.d0), d.get_loc(r.d1)
+        for i in range(i_0, i_1):
             k = rd[rd <= i - 1]
             if len(k) == 0 or k[-1] not in xmask: continue
             tot += 1; inx += xmask[k[-1]][j]
