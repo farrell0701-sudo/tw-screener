@@ -106,7 +106,7 @@ def main():
     yrs = len(rd) / 252
     turn = (buys.q * buys.px).sum() / yrs  # 以期初 1 元計的買進金額不可比，改用權益比例
     eqv = (1 + rd).cumprod()
-    bval = buys.assign(eq=lambda x: eqv.reindex(pd.DatetimeIndex(x.日期)).to_numpy()); turnover = float((bval.q * bval.px / bval.eq).sum() / yrs)
+    bval = buys.assign(ev=eqv.reindex(pd.DatetimeIndex(buys.日期)).to_numpy()); turnover = float((bval.q * bval.px / bval.ev).sum() / yrs)
     trades = dict(買進筆數=len(buys), 賣出筆數=len(sells), 每年換股次數=round(len(set(buys.日期)) / yrs, 1), 平均持有天數=float(np.mean(hold_days)) if hold_days else None,
                   持有天數中位數=float(np.median(hold_days)) if hold_days else None, 出場勝率=float((win.pnl > 0).mean()),
                   平均獲利報酬=float(win.ret[win.pnl > 0].mean()), 平均虧損報酬=float(win.ret[win.pnl <= 0].mean()),
