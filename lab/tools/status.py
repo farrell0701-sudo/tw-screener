@@ -27,7 +27,10 @@ def nums(prefix):
 M, L = nums('M'), nums('L')
 nxt = lambda s, lo, hi: max([x for x in s if lo <= x <= hi], default=lo - 1) + 1
 print(f"最新提交：{git('log', '-1', '--format=%h %ad %s', '--date=format:%Y-%m-%d %H:%M')}")
-print(f"下一個編號（主線）：M-{nxt(M, 1, 299)}、L-{nxt(L, 1, 199)}")
+def nxt_main(s, book_lo, book_hi):      # 主線跳過書線保留範圍（M-300～399、L-200～299），用完 1～保留下限後從保留上限＋1 接續
+    v = max([x for x in s if x < book_lo or x > book_hi], default=0) + 1
+    return book_hi + 1 if book_lo <= v <= book_hi else v
+print(f"下一個編號（主線）：M-{nxt_main(M, 300, 399)}、L-{nxt_main(L, 200, 299)}")
 print(f"下一個編號（書線，lab/book/README.md）：M-{nxt(M, 300, 399)}、L-{nxt(L, 200, 299)}")
 tag = re.search(r'tw-data 標籤 `([^`]+)`', (ROOT / 'CLAUDE.md').read_text(encoding='utf-8'))
 try: info = json.loads((LAB / 'cache' / 'panel' / 'info.json').read_text(encoding='utf-8'))
