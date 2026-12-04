@@ -9,5 +9,7 @@ export TWDATA="${TWDATA:-../tw-data}"       # 每日更新的 tw-data（主分�
 export TWDATA_LIVE=1
 python lab/data/panel.py
 python lab/core/feat.py AF
-SPEC="${SPEC:-slow_info}"                   # 策略設定檔：slow_info（預設）、x、x_dh5
-if [ -n "$2" ]; then python lab/kit/live.py --book "$BOOK" --spec "$SPEC" --start "$2"; else python lab/kit/live.py --book "$BOOK" --spec "$SPEC"; fi
+SPEC="${SPEC:-slow_info}"
+CAPITAL="${CAPITAL:-1000000}"               # 第一次建帳本時的模擬資金（之後以帳本記錄為準）
+# SPEC：策略設定檔 slow_info（預設）、x、x_dh5
+if [ -n "$2" ]; then python lab/kit/live.py --book "$BOOK" --spec "$SPEC" --start "$2" --capital "$CAPITAL"; else python lab/kit/live.py --book "$BOOK" --spec "$SPEC"; fi
