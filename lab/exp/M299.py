@@ -12,11 +12,11 @@ from M298 import load_fin, snapshot
 LO, HI = pd.Timestamp('2008-05-01'), pd.Timestamp('2015-12-31'); H = 60; H2 = 120; NB = 2000
 
 
-def main():
+def main(parity=1, confirm=False):
     B = Base(); d = pd.DatetimeIndex(B.dates); T = len(d); keys = np.asarray(B.keys); sid = np.asarray(B.sid).astype(str); N = len(keys)
     ind = np.array([str(x) if isinstance(x, str) else '' for x in B.P['meta']['industry'].tolist()])
     fin_ex = np.array([s[:2] in ('28', '58') or s == '6005' or (s.isdigit() and 6015 <= int(s) <= 6026) or ('金融' in i) for s, i in zip(sid, ind)])
-    odd = np.array([s[-1].isdigit() and int(s[-1]) % 2 == 1 for s in sid])
+    odd = np.array([s[-1].isdigit() and int(s[-1]) % 2 == parity for s in sid])   # 名稱沿用 odd：本次分析的半邊代碼
     sim = full.FullSim(engine.load_spec('x_dh5'), B)
     U = np.asarray(B.get('U'), bool); OA = np.asarray(B.get('OA'), np.float64); CA = np.asarray(B.get('CAff'), np.float64)
     TLD = np.asarray(B.get('TLD'), np.float64); R4 = np.asarray(B.get('R4M'), np.float64)
@@ -114,19 +114,30 @@ def main():
     def nom(r):
         n = r['訊號']
         if n.startswith('（'): return ''
-        if n[:2] in ('S1', 'S2', 'S3'): return '提名' if (r['超額60'] >= 0.01 and r['P大於0'] >= 0.8 and r['左尾'] <= 0.12 and r['事件數'] >= 100) else '不提名'
+        if confirm:
+            if n[:2] in ('S2', 'S3'): return '確認通過' if (r['超額60'] >= 0.005 and r['P大於0'] >= 0.7 and r['左尾'] <= 0.12) else '確認失敗'
+            if n[:2] == 'S1': return '（不測）'
+        elif n[:2] in ('S1', 'S2', 'S3'): return '提名' if (r['超額60'] >= 0.01 and r['P大於0'] >= 0.8 and r['左尾'] <= 0.12 and r['事件數'] >= 100) else '不提名'
         rest = T_[T_['訊號'] == f'（對照）{n[:2]} 其餘'].iloc[0] if n[:2] == 'S5' else T_[T_['訊號'].str.startswith(f'（對照）{n[:2]}')].iloc[0]
-        okk = r['超額60'] <= -0.01 and (1 - r['P大於0']) >= 0.8 and r['左尾'] > rest['左尾']
+        okk = (r['超額60'] <= -0.005 and (1 - r['P大於0']) >= 0.7 and r['左尾'] > rest['左尾']) if confirm else (r['超額60'] <= -0.01 and (1 - r['P大於0']) >= 0.8 and r['左尾'] > rest['左尾'])
         cut = '；會切右尾' if r['右尾'] - rest['右尾'] >= 0.03 else ''
-        return ('提名' if okk else '不提名') + cut
+        return (('確認通過' if okk else '確認失敗') if confirm else ('提名' if okk else '不提名')) + cut
     T_['判定'] = T_.apply(nom, axis=1)
     L = ['# M-299：品質股池 A40 內 5 個訊號（探索：奇數代碼 2008-05～2015-12）\n', '超額＝個股 60 日報酬 − 同日 A40 奇數成員平均；尾率基準各 10%；P＝按月份群集 bootstrap P(平均 > 0)。\n',
          '| 訊號 | 事件數 | 月數 | 60 日超額 | P(>0) | 左尾 | 右尾 | 120 日超額 | 平均 MAE | 判定 |', '|' + '---|' * 10]
     for r in T_.itertuples(index=False):
         L.append(f"| {r.訊號} | {r.事件數} | {r.月數} | {r.超額60:+.2%} | {r.P大於0:.2f} | {r.左尾:.1%} | {r.右尾:.1%} | {r.超額120:+.2%} | {r.MAE:.1%} | {r.判定} |")
-    noms = [r.訊號 for r in T_.itertuples() if r.判定.startswith('提名')]
-    head = ('探索提名：' + '、'.join(noms)) if noms else '探索無提名'
-    L.insert(1, f'**{head}（細化後於偶數代碼確認，記為 M-299B）**\n')
+    if confirm:
+        T_ = T_[~T_['訊號'].str.startswith('S1')]
+        ok_ = [r.訊號 for r in T_.itertuples() if r.判定.startswith('確認通過')]; bad = [r.訊號 for r in T_.itertuples() if r.判定.startswith('確認失敗')]
+        head = '確認通過：' + ('、'.join(ok_) or '無') + '；確認失敗：' + ('、'.join(bad) or '無')
+        L[0] = '# M-299B：品質股池 A40 內訊號確認（偶數代碼 2008-05～2015-12，只測一次）\n'
+        L = L[:4] + [x for x in L[4:] if not x.startswith('| S1')]
+        L.insert(1, f'**{head}**\n')
+    else:
+        noms = [r.訊號 for r in T_.itertuples() if r.判定.startswith('提名')]
+        head = ('探索提名：' + '、'.join(noms)) if noms else '探索無提名'
+        L.insert(1, f'**{head}（細化後於偶數代碼確認，記為 M-299B）**\n')
     return dict(summary='\n'.join(L) + '\n', headline=head, n_variants=0)
 
 
