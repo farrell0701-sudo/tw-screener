@@ -53,13 +53,13 @@ def main():
             e0 = OA[t + 1, j]; seg = CA[t + 1:t + 1 + H, j]; mae = np.nanmin(seg) / e0 - 1 if e0 > 0 else np.nan
             rows.append((d[t].to_period('M'), F60[t, j] - c[0], F60[t, j] < c[1], F60[t, j] > c[2], x2, mae))
         if not rows: return None
-        df = pd.DataFrame(rows, columns=['m', 'x', 'lt', 'rt', 'x120', 'mae'])
+        df = pd.DataFrame(rows, columns=['m', 'x', 'lo', 'hi', 'x120', 'mae'])
         mm = df.groupby('m').x.agg(['sum', 'count']); rng = np.random.default_rng(0); ms = mm.index.to_numpy()
         bs = []
         for _ in range(NB):
             s = rng.integers(0, len(ms), len(ms)); bs.append(mm['sum'].to_numpy()[s].sum() / mm['count'].to_numpy()[s].sum())
         bs = np.array(bs)
-        return dict(訊號=label, 事件數=len(df), 月數=len(mm), 超額60=df.x.mean(), P大於0=(bs > 0).mean(), 左尾=df.lt.mean(), 右尾=df.rt.mean(), 超額120=df.x120.mean(), MAE=df.mae.mean())
+        return dict(訊號=label, 事件數=len(df), 月數=len(mm), 超額60=df.x.mean(), P大於0=(bs > 0).mean(), 左尾=df.lo.mean(), 右尾=df.hi.mean(), 超額120=df.x120.mean(), MAE=df.mae.mean())
     out = []
     # S1 月威廉翻上 −50（14 個月；0＝高點）
     HA, LA = (np.asarray(B.F[k], np.float64) for k in ('HA', 'LA')); V = np.asarray(B.F['VALID'], bool)
