@@ -15,6 +15,13 @@ DEFAULT = {'tw_data': '', 'books': [
     {'名稱': '主候選（X ∩ 距 52 週高 ≤ 5%）', '資料夾': str(HOME / 'x_dh5'), '設定檔': 'x_dh5', '開始日': '2026-11-11', '資金': 300000},
     {'名稱': 'X 原版', '資料夾': str(HOME / 'x'), '設定檔': 'x', '開始日': '2026-11-11', '資金': 300000}]}
 JOB = {'running': False, 'log': [], 'ok': None}
+SRV = None
+WIN = sys.platform.startswith('win')
+PY = sys.executable                                                 # 桌面捷徑用 pythonw.exe（無視窗）啟動；子程序改用同資料夾的 python.exe
+if PY.lower().endswith('pythonw.exe') and Path(PY[:-5] + '.exe').exists(): PY = PY[:-5] + '.exe'
+NOWIN = 0x08000000 if WIN else 0                                    # CREATE_NO_WINDOW：計算時不跳黑色視窗
+if sys.stdout is None: sys.stdout = open(os.devnull, 'w', encoding='utf-8')   # pythonw 沒有輸出視窗
+if sys.stderr is None: sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 LOG = HOME / 'app.log'                                              # 出錯紀錄：程式意外結束時看這個檔
 
 
@@ -56,7 +63,7 @@ def run_job(build):
     logf(f'開始執行（更新資料={build}）')
     def sh(args, label):
         JOB['log'].append(f'▶ {label}')
-        p = subprocess.run([sys.executable] + args, cwd=REPO, env=env(c), capture_output=True, text=True, encoding='utf-8', errors='replace')
+        p = subprocess.run([PY] + args, cwd=REPO, env=env(c), capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=NOWIN)
         tail = (p.stdout or '').strip().splitlines()[-3:] + (p.stderr or '').strip().splitlines()[-8:]
         JOB['log'].extend('   ' + x for x in tail if x.strip())
         JOB['log'].append('   完成' if p.returncode == 0 else f'   失敗（代碼 {p.returncode}）'); return p.returncode == 0
@@ -142,6 +149,9 @@ class H(BaseHTTPRequestHandler):
                 rows.sort(key=lambda r: r['日期']); write_flows(i, rows); return self._send(200, {'ok': True})
             if u[:2] == ['api', 'flows_delete']:
                 i, k = int(u[2]), int(u[3]); rows = read_flows(i); rows.pop(k); write_flows(i, rows); return self._send(200, {'ok': True})
+            if u == ['api', 'quit']:
+                if JOB['running']: return self._send(409, {'錯誤': '正在計算中，請等完成後再結束'})
+                self._send(200, {'ok': True}); logf('使用者按「結束程式」'); threading.Thread(target=SRV.shutdown, daemon=True).start(); return
             if u[:2] == ['api', 'open']:
                 folder = Path(load_conf()['books'][int(u[2])]['資料夾']).expanduser()
                 open_path(folder / '模擬交易.xlsx' if u[3] == 'xlsx' else folder); return self._send(200, {'ok': True})
@@ -151,14 +161,21 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     load_conf(); url = f'http://127.0.0.1:{PORT}/'
-    try: srv = ThreadingHTTPServer(('127.0.0.1', PORT), H)
+    global SRV
+    try: srv = SRV = ThreadingHTTPServer(('127.0.0.1', PORT), H)
     except OSError as ex:
-        print(f'無法啟動：埠 {PORT} 已被使用（{ex}）。\n可能已經有一個模擬交易程式的黑色視窗開著：請關掉舊的視窗後再雙擊 app.bat。')
-        logf(f'埠 {PORT} 已被使用：{ex}'); return
+        try:                                                        # 已經開著：直接打開網頁就好
+            import urllib.request; urllib.request.urlopen(url + 'api/ping', timeout=2).read()
+            logf('程式已在執行，直接打開網頁'); print('程式已在執行，已打開網頁。')
+            if os.environ.get('TWSIM_NOBROWSER') != '1': webbrowser.open(url)
+            return
+        except Exception: pass
+        print(f'無法啟動：埠 {PORT} 被其他程式占用（{ex}）。'); logf(f'埠 {PORT} 被其他程式占用：{ex}'); return
     logf(f'啟動：{url}；Python {sys.version.split()[0]}；{sys.executable}')
     print(f'模擬交易程式已啟動：{url}')
-    print('這個黑色視窗要一直開著（可以縮小）；關掉它，網頁就會顯示「連不到程式」。')
+    print('這個黑色視窗要一直開著（可以縮小）；關掉它或在網頁按「結束程式」即結束。')
     print('提醒：不要用滑鼠點這個視窗裡面（Windows 會暫停程式）；若不小心點了，按一下 Esc 即可恢復。')
+    print('想要不出現黑色視窗：雙擊一次 lab\\kit\\install_shortcut.bat 建立桌面捷徑。')
     print(f'出錯紀錄：{LOG}')
     if os.environ.get('TWSIM_NOBROWSER') != '1': threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try: srv.serve_forever()

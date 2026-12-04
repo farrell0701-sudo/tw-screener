@@ -25,7 +25,7 @@ form.row label{display:flex;flex-direction:column;font-size:12px;color:var(--mut
 <header><h1>X 線模擬交易</h1><select id="book"></select><span class="sp"></span>
 <button class="pri" id="bRun" title="讀最新的 tw-data，重建資料面板，再計算全部帳本（約數分鐘）">更新資料並執行</button>
 <button id="bCalc" title="不重建面板，只用現有資料重算全部帳本（登記資金異動後用）">只重新計算</button>
-<button id="bXlsx">開啟 Excel</button><button id="bDir">開啟資料夾</button></header>
+<button id="bXlsx">開啟 Excel</button><button id="bDir">開啟資料夾</button><button id="bQuit">結束程式</button></header>
 <nav id="tabs"></nav><main><div id="log"></div><div id="view"></div></main>
 <script>
 const $=s=>document.querySelector(s), fmt=(x,d=0)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -90,7 +90,7 @@ function readConf(){document.querySelectorAll('input[data-i]').forEach(e=>{const
 function addBook(){readConf();conf.books.push({'名稱':'新帳本','資料夾':'','設定檔':'x_dh5','開始日':'','資金':300000});render()}
 function delBook(i){readConf();conf.books.splice(i,1);render()}
 async function saveConf(e){e&&e.preventDefault();readConf();try{await api('/api/config',{method:'POST',body:JSON.stringify(conf)});alert('已儲存');load()}catch(x){alert(x.message)}}
-const DEAD='連不到程式：黑色視窗可能已經關掉、出錯，或被滑鼠點到而暫停。\n請看黑色視窗的訊息（被點到時按 Esc 恢復）；關掉的話重新雙擊 lab\\kit\\app.bat，再重新整理這個網頁。\n出錯紀錄在：使用者資料夾\\tw-sim\\app.log';
+const DEAD='連不到程式：程式可能已經結束或出錯。\n請重新雙擊桌面的「台股模擬交易」（或 lab\\kit\\app.bat），再重新整理這個網頁。\n出錯紀錄在：使用者資料夾\\tw-sim\\app.log';
 function unlock(){$('#bRun').disabled=$('#bCalc').disabled=false}
 async function run(build){$('#bRun').disabled=$('#bCalc').disabled=true;const L=$('#log');L.style.display='block';L.textContent='開始…';
  try{await api('/api/run',{method:'POST',body:JSON.stringify({build})})}catch(x){L.textContent=(x instanceof TypeError)?DEAD:x.message;unlock();return}
@@ -98,5 +98,6 @@ async function run(build){$('#bRun').disabled=$('#bCalc').disabled=true;const L=
   L.textContent=j.log.join('\n');L.scrollTop=1e9;if(!j.running){clearInterval(t);unlock();L.textContent+='\n'+(j.ok?'✔ 全部完成':'✘ 有步驟失敗，請看上面的訊息');loadBook().catch(()=>{})}},1500)}
 $('#bRun').onclick=()=>run(true);$('#bCalc').onclick=()=>run(false);
 $('#bXlsx').onclick=()=>api(`/api/open/${bi}/xlsx`,{method:'POST'}).catch(x=>alert(x.message));$('#bDir').onclick=()=>api(`/api/open/${bi}/dir`,{method:'POST'}).catch(x=>alert(x.message));
+$('#bQuit').onclick=async()=>{if(!confirm('結束模擬交易程式？（帳本資料都已存檔）'))return;try{await api('/api/quit',{method:'POST'});document.body.innerHTML='<p style="font:16px sans-serif;padding:40px">程式已結束，可以關掉這個分頁。下次雙擊桌面的「台股模擬交易」即可開啟。</p>'}catch(x){alert(x.message)}};
 tabs();load().catch(e=>$('#view').innerHTML='<p class="note" style="white-space:pre-line">'+((e instanceof TypeError)?DEAD:e.message)+'</p>');
 </script></body></html>
