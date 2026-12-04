@@ -8,7 +8,7 @@ from M416 import setup, xsel
 from M403 import nw
 
 
-def main(parity=1, LO='2005-02-01', HI='2015-12-31', tag='M-418'):
+def main(parity=1, LO='2005-02-01', HI='2015-12-31', tag='M-418', eras=None):
     B, d, fs = setup(); T = len(d); sid = np.asarray(B.sid).astype(str); U, OA = fs.U, fs.OA
     par = np.array([s[-1].isdigit() and int(s[-1]) % 2 == parity for s in sid])
     CA = np.asarray(B.get('CAff'), np.float64); TLD = np.asarray(B.get('TLD'), np.float64)
@@ -61,6 +61,12 @@ def main(parity=1, LO='2005-02-01', HI='2015-12-31', tag='M-418'):
     L.append(f'| 前 10 − P 其餘 | {m2:+.2%}（{t2:.1f}） | {l2:+.1%} | {"✓" if n2 else "—"} |')
     L.append(f'| 分項：距月線近 1/3 − 遠 1/3 | {m3:+.2%}（{t3:.1f}） | {l3:+.1%} | （描述） |')
     L.append(f'| 分項：斜率高 1/3 − 低 1/3 | {m4:+.2%}（{t4:.1f}） | {l4:+.1%} | （描述） |')
+    if eras:
+        for nm_, a_, b_ in eras:
+            j = D['P'].x60.dropna().index.intersection(D['B'].x60.dropna().index); j = j[(j >= pd.Timestamp(a_)) & (j <= pd.Timestamp(b_))]
+            mm_, tt_ = nw(D['P'].x60[j] - D['B'].x60[j]); L.append(f'| 分期 {nm_}：P − B | {mm_:+.2%}（{tt_:.1f}） | | |')
+            if mm_ <= 0: n1 = False
+        head_ok = n1
     L.append(f'\nP 與 X 選股重疊（P 成員屬於 X 的比例）：{np.nanmean(ov):.1%}')
     head = '提名：' + '、'.join(k for k, v in (('股池 P', n1), ('前 10 排序', n2)) if v) if (n1 or n2) else '股池與排序都不提名'
     L.insert(1, f'**{head}**\n')
