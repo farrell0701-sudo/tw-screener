@@ -35,7 +35,7 @@ def snapshot(p, t):
 
 def main():
     B = Base(); d = pd.DatetimeIndex(B.dates); keys = np.asarray(B.keys); sid = np.asarray(B.sid).astype(str)
-    meta = B.P['meta']; ind = meta['industry'].astype(str).to_numpy() if 'industry' in meta else np.array([''] * len(keys))
+    meta = B.P['meta']; ind = np.array([str(x) if isinstance(x, str) else '' for x in meta['industry'].tolist()]) if 'industry' in meta else np.array([''] * len(keys))
     fin_ex = np.array([s[:2] in ('28', '58') or s == '6005' or (s.isdigit() and 6015 <= int(s) <= 6026) or ('金融' in i) for s, i in zip(sid, ind)])
     odd = np.array([s[-1].isdigit() and int(s[-1]) % 2 == 1 for s in sid])
     S = engine.load_spec('x_dh5'); sim = full.FullSim(S, B)
