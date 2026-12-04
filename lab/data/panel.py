@@ -5,6 +5,23 @@
 import os, re, sys, json, time, subprocess, tomllib
 from pathlib import Path
 import numpy as np, pandas as pd, pyarrow.parquet as pq
+import datetime as _dt
+
+# 讀 parquet 時把「日期」欄（pyarrow date32 → Python date 物件）統一轉成 datetime64。
+# 研究沙箱的 pqshim 本來就這樣讀；正式 pyarrow＋pandas 3 會留成 object，導致 .dt 出錯（2026-12-04 使用者電腦）。
+# 只轉「全部非空值都是 date」的 object 欄，數值與文字欄不動，所以研究結果不變。
+if not getattr(pd.read_parquet, '_tw_dates', False):
+    _rp = pd.read_parquet
+    def _read_parquet(*a, **k):
+        df = _rp(*a, **k)
+        for c in df.columns:
+            if df[c].dtype == object:
+                v = df[c].dropna()
+                if len(v) and isinstance(v.iloc[0], _dt.date) and v.map(type).isin([_dt.date, _dt.datetime]).all():
+                    df[c] = pd.to_datetime(df[c])
+        return df
+    _read_parquet._tw_dates = True
+    pd.read_parquet = _read_parquet
 
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / 'lab'
