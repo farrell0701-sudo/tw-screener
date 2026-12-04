@@ -163,9 +163,36 @@ def f_REL(B):
 def f_STALE20(B): return pd.DataFrame(np.asarray(B.F['VALID'])).rolling(20, min_periods=20).sum().values == 0
 
 
+
+def f_R4M(B):
+    """營收創高 R4（M-120）：第 t 日，日期 > 10 用上個月，否則上上個月（float64，供 X 線 monthly_full）。"""
+    import M120
+    W = M120.rev_factors()['R4 營收創高'].copy(); W.columns = W.columns.astype(str)
+    per = B.dates.to_period('M'); m = np.where(B.dates.day > 10, per - 1, per - 2)
+    return W.reindex(index=pd.PeriodIndex(m, freq='M')).reindex(columns=pd.Index(np.asarray(B.keys).astype(str))).to_numpy(np.float64)
+
+
+def f_WR50(B):
+    """Williams %R（個股自身最近 50 根有效 K 棒，還原高低收；0＝在 50 日高點）。同 L-165 wr50。"""
+    V = np.asarray(B.F['VALID'], bool); H, L, C = (np.asarray(B.F[k], np.float64) for k in ('HA', 'LA', 'CA'))
+    W = np.full(C.shape, np.nan)
+    for j in range(C.shape[1]):
+        ix = np.nonzero(V[:, j] & np.isfinite(C[:, j]))[0]
+        if len(ix) < 50: continue
+        hh = pd.Series(H[ix, j]).rolling(50).max().values; ll = pd.Series(L[ix, j]).rolling(50).min().values; c = C[ix, j]
+        with np.errstate(all='ignore'): W[ix, j] = np.where(hh > ll, 100 * (hh - c) / (hh - ll), np.nan)
+    return W
+
+
+def f_DHC250(B):
+    """收盤 ÷ 最近 250 個交易日（含當日）有效收盤最高 − 1（還原；無效日忽略；L-184 定義）。"""
+    C = np.where(np.asarray(B.F['VALID'], bool), np.asarray(B.F['CA'], np.float64), np.nan)
+    with np.errstate(all='ignore'): return C / pd.DataFrame(C).rolling(250, min_periods=1).max().to_numpy() - 1
+
 FACTORS = {'CA32': f_CA32, 'OA32': f_OA32, 'CAff32': f_CAff32, 'RKX': f_RKX, 'RKV': f_RKV, 'ATRP': f_ATRP,
            'BELOW200': f_BELOW200, 'BEAR_MODE': f_BEAR_MODE, 'IAKF_OFF': f_IAKF_OFF, 'LDL': f_LDL, 'LUL': f_LUL, 'OSUS': f_OSUS,
            'LAST': f_LAST, 'REL': f_REL, 'STALE20': f_STALE20}
 FACTORS |= {'pool': f_pool, 'U': f_U, 'TLD': f_TLD, 'VALID': f_VALID, 'CA': f_CA, 'CAff': f_CAff, 'OA': f_OA, 'ATR': f_ATR,
            'DH250': f_DH250, 'R6': f_R6, 'B4': f_B4, 'LASTV': f_LASTV, 'TAIEX_P': f_TAIEX_P, 'TAIEX_TR_RET': f_TAIEX_TR_RET,
            'BEAR_BULLLINE': f_BEAR_BULLLINE}
+FACTORS |= {'R4M': f_R4M, 'WR50': f_WR50, 'DHC250': f_DHC250}

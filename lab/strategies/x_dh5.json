@@ -1,0 +1,15 @@
+{
+ "name": "X ∩ 距 52 週高 ≤ 5%（L-182 主候選）",
+ "note": "X 原版再加：收盤 ≥ 最近 250 個交易日有效收盤最高 × 0.95。保留集驗收通過、獨立複核一致（L-182）。滑價每邊 0.30%（L-182 設定）。",
+ "kind": "monthly_full",
+ "start": "2005-01-01",
+ "universe": "U",
+ "rebalance": {"kind": "monthly_first_after_day", "day": 10},
+ "pool": {"factor": "R4M", "top_pct": 0.10, "min_universe": 50},
+ "filters": [{"kind": "lt", "factor": "WR50", "value": 20}, {"kind": "ge", "factor": "DHC250", "value": -0.05}],
+ "weight": {"kind": "equal_min_n", "min_n": 10},
+ "portfolio": {"skip_prob": 0.2},
+ "execution": "E1",
+ "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.003},
+ "paths": 100
+}

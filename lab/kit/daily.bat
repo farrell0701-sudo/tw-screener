@@ -8,4 +8,6 @@ if "%TWDATA%"=="" set TWDATA=..\tw-data
 set TWDATA_LIVE=1
 python lab\data\panel.py || exit /b 1
 python lab\core\feat.py AF || exit /b 1
-if "%~2"=="" (python lab\kit\live.py --book "%~1") else (python lab\kit\live.py --book "%~1" --start "%~2")
+if "%SPEC%"=="" set SPEC=slow_info
+REM 策略設定檔：slow_info（預設）、x、x_dh5
+if "%~2"=="" (python lab\kit\live.py --book "%~1" --spec %SPEC%) else (python lab\kit\live.py --book "%~1" --spec %SPEC% --start "%~2")

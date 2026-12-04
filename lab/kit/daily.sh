@@ -9,4 +9,5 @@ export TWDATA="${TWDATA:-../tw-data}"       # 每日更新的 tw-data（主分�
 export TWDATA_LIVE=1
 python lab/data/panel.py
 python lab/core/feat.py AF
-if [ -n "$2" ]; then python lab/kit/live.py --book "$BOOK" --start "$2"; else python lab/kit/live.py --book "$BOOK"; fi
+SPEC="${SPEC:-slow_info}"                   # 策略設定檔：slow_info（預設）、x、x_dh5
+if [ -n "$2" ]; then python lab/kit/live.py --book "$BOOK" --spec "$SPEC" --start "$2"; else python lab/kit/live.py --book "$BOOK" --spec "$SPEC"; fi

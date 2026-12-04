@@ -139,7 +139,22 @@ def main():
     ap.add_argument('--capital', type=float, default=1_000_000)
     a = ap.parse_args(); book_dir = Path(a.book).resolve()
     if LAB.parent in book_dir.parents or book_dir == LAB.parent: sys.exit('帳本資料夾不可放在 tw-screener 裡（公開 repo）。')
-    B = Base(); S = engine.load_spec(a.spec); sim = engine.Sim(S, B)
+    B = Base(); S = engine.load_spec(a.spec)
+    if S.get('kind') == 'monthly_full':                     # X 線（每月全部換股型）
+        import full
+        st_f = book_dir / 'state.json'
+        if st_f.exists(): cfg = json.loads(st_f.read_text(encoding='utf-8'))
+        else:
+            if not a.start: sys.exit('第一次執行請加 --start YYYY-MM-DD（開始模擬的日期）')
+            book_dir.mkdir(parents=True, exist_ok=True); cfg = dict(start=a.start, capital=a.capital, spec=a.spec)
+            st_f.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding='utf-8')
+        if cfg.get('spec') != a.spec: sys.exit(f"這個帳本用的是 {cfg.get('spec')}，不是 {a.spec}")
+        ov = {}; f = book_dir / 'fills_override.csv'
+        if f.exists():
+            o = pd.read_csv(f, dtype={'代碼': str}); col = {s_: j for j, s_ in enumerate(B.sid)}
+            ov = {(r['日期'], col[r['代碼']], 'buy' if r['買賣'] == '買' else 'sell'): float(r['成交價']) for _, r in o.iterrows() if r['代碼'] in col}
+        print(full.live(book_dir, cfg, B, S, ov)); return
+    sim = engine.Sim(S, B)
     st_f = book_dir / 'state.json'
     if st_f.exists(): cfg = json.loads(st_f.read_text(encoding='utf-8'))
     else:

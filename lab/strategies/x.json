@@ -1,0 +1,15 @@
+{
+ "name": "X 原版（L-165 主版本，E1 引擎）",
+ "note": "每月 10 日後第一個交易日：可交易池 U 內上月營收創高 R4 前 10%（U 內須 > 50 檔）∩ W%R50 < 20；每檔 1／max(n,10)、不足留現金；t+1 開盤調整；無停損。執行＝L-171 E1。登記：L-165、L-171、L-182。",
+ "kind": "monthly_full",
+ "start": "2005-01-01",
+ "universe": "U",
+ "rebalance": {"kind": "monthly_first_after_day", "day": 10},
+ "pool": {"factor": "R4M", "top_pct": 0.10, "min_universe": 50},
+ "filters": [{"kind": "lt", "factor": "WR50", "value": 20}],
+ "weight": {"kind": "equal_min_n", "min_n": 10},
+ "portfolio": {"skip_prob": 0.2},
+ "execution": "E1",
+ "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.003},
+ "paths": 100
+}
