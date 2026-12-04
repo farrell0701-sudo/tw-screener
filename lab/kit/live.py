@@ -137,6 +137,7 @@ def main():
     ap.add_argument('--book', required=True, help='帳本資料夾（放在 tw-screener 之外）')
     ap.add_argument('--spec', default='slow_info'); ap.add_argument('--start', help='第一次建立帳本時：開始日期 YYYY-MM-DD')
     ap.add_argument('--capital', type=float, default=1_000_000)
+    ap.add_argument('--use-actual', action='store_true', help='把帳本資料夾 actual_fills.csv 裡同一天的實際成交價寫回帳本（X 線）')
     a = ap.parse_args(); book_dir = Path(a.book).resolve()
     if LAB.parent in book_dir.parents or book_dir == LAB.parent: sys.exit('帳本資料夾不可放在 tw-screener 裡（公開 repo）。')
     B = Base(); S = engine.load_spec(a.spec)
@@ -153,7 +154,9 @@ def main():
         if f.exists():
             o = pd.read_csv(f, dtype={'代碼': str}); col = {s_: j for j, s_ in enumerate(B.sid)}
             ov = {(r['日期'], col[r['代碼']], 'buy' if r['買賣'] == '買' else 'sell'): float(r['成交價']) for _, r in o.iterrows() if r['代碼'] in col}
-        print(full.live(book_dir, cfg, B, S, ov)); return
+        act = None; fa = book_dir / 'actual_fills.csv'
+        if fa.exists(): act = pd.read_csv(fa, dtype={'代碼': str, '日期': str}, encoding='utf-8-sig')
+        print(full.live(book_dir, cfg, B, S, ov, actual=act, use_actual=a.use_actual)); return
     sim = engine.Sim(S, B)
     st_f = book_dir / 'state.json'
     if st_f.exists(): cfg = json.loads(st_f.read_text(encoding='utf-8'))

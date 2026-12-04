@@ -220,12 +220,80 @@ def report(bk, B, i):
     return '\n'.join(L) + '\n'
 
 
-def live(book_dir, cfg, B, S, overrides):
+SLIP_LIMIT = 0.003      # 第三關草案：實際成交比模型成交平均不利 ≤ 0.3%／邊（待登記確認）
+
+
+def _rawaf(sim, B):
+    Craw = np.asarray(B.P['C'], np.float64)
+    def af(k, j):
+        c = Craw[k, j]; a = sim.CA[k, j]; return a / c if (c > 0 and np.isfinite(a) and a > 0) else 1.0
+    return af
+
+
+def match_actual(bk, B, act, lag=(-1, 5)):
+    """把券商實際成交（未還原價）對到模型成交：同代碼、同買賣，實際日期在模型日期的前 1 到後 5 個交易日內，取最近的一筆。
+    回傳 (配對列表, 未配對實際成交, 未配對的模型成交)。只比價格；股數不同（整股／零股）不影響比對。"""
+    sim = bk.sim; d = sim.dates; sid = [str(x) for x in B.sid]; col = {s_: j for j, s_ in enumerate(sid)}
+    Oraw = np.asarray(B.P['O'], np.float64); af = _rawaf(sim, B); di = {dt: k for k, dt in enumerate(d)}
+    pos = pd.Series(np.arange(len(d)), index=d)
+    model = [(di[dt], side, j, why) for (dt, side, j, q, px, why) in bk.A.log if not why.startswith('下市')]
+    used = set(); pairs = []; extra = []
+    if act is None or not len(act): return pairs, extra, model
+    g = act.assign(金額=act['股數'] * act['成交價']).groupby(['日期', '代碼', '買賣'], as_index=False).agg(
+        股數=('股數', 'sum'), 金額=('金額', 'sum'), 名稱=('名稱', 'first'), 手續費=('手續費', 'sum'), 交易稅=('交易稅', 'sum'))
+    for r in g.itertuples(index=False):
+        ka = pos.asof(pd.Timestamp(r.日期)) if pd.Timestamp(r.日期) >= d[0] else None
+        j = col.get(r.代碼)
+        best = None
+        if ka is not None and j is not None:
+            for m, (k, side, jj, why) in enumerate(model):
+                if m in used or jj != j or side != r.買賣: continue
+                lg = int(ka) - k
+                if lag[0] <= lg <= lag[1] and (best is None or abs(lg) < abs(best[1])): best = (m, lg)
+        if best is None: extra.append(dict(日期=r.日期, 代碼=r.代碼, 名稱=r.名稱, 買賣=r.買賣, 股數=round(r.股數), 均價=round(r.金額 / r.股數, 2))); continue
+        m, lg = best; used.add(m); k, side, j, why = model[m]
+        ap = r.金額 / r.股數; op = Oraw[k, j]; sgn = 1 if side == '買' else -1
+        mp = op * (1 + sgn * sim.SLIP)
+        pairs.append(dict(模型日期=str(d[k].date()), 實際日期=r.日期, 差幾日=lg, 代碼=r.代碼, 名稱=r.名稱, 買賣=side, 原因=why, 實際股數=round(r.股數),
+                          實際均價=round(ap, 2), 模型開盤價=round(float(op), 2), 模型成交價=round(float(mp), 2),
+                          對開盤不利=round(sgn * (ap / op - 1), 5) if op > 0 else None, 對模型不利=round(sgn * (ap / mp - 1), 5) if mp > 0 else None,
+                          實際費率=round((r.手續費 + r.交易稅) / r.金額, 5) if r.金額 > 0 and np.isfinite(r.手續費) else None,
+                          k=k, j=int(j), adj=float(ap * af(k, j))))
+    rest = [dict(日期=str(d[k].date()), 代碼=sid[j], 買賣=side, 原因=why) for m, (k, side, j, why) in enumerate(model) if m not in used]
+    return pairs, extra, rest
+
+
+def actual_summary(pairs, extra, rest, start, use_actual, first=None):
+    if first: start = max(start, first)             # 「未下單」只算第一筆實際成交之後的模型成交
+    v = [p['對模型不利'] for p in pairs if p['對模型不利'] is not None]; o = [p['對開盤不利'] for p in pairs if p['對開盤不利'] is not None]
+    fr = [p['實際費率'] for p in pairs if p['實際費率'] is not None]
+    pb = [p['對模型不利'] for p in pairs if p['買賣'] == '買' and p['對模型不利'] is not None]; ps = [p['對模型不利'] for p in pairs if p['買賣'] == '賣' and p['對模型不利'] is not None]
+    mean = float(np.mean(v)) if v else None
+    head = dict(已配對筆數=len(pairs), 平均對模型不利=round(mean, 5) if v else None, 平均對開盤不利=round(float(np.mean(o)), 5) if o else None,
+                買進平均對模型不利=round(float(np.mean(pb)), 5) if pb else None, 賣出平均對模型不利=round(float(np.mean(ps)), 5) if ps else None,
+                最差一筆=round(float(max(v)), 5) if v else None, 平均實際費率=round(float(np.mean(fr)), 5) if fr else None,
+                判定=('—（尚無配對）' if mean is None else ('符合' if mean <= SLIP_LIMIT else '超過')) , 門檻=SLIP_LIMIT,
+                非策略成交筆數=len(extra), 模型成交未下單筆數=len([r for r in rest if r['日期'] >= start]), 實際價回填=bool(use_actual))
+    strip = lambda p: {k: v for k, v in p.items() if k not in ('k', 'j', 'adj')}
+    return dict(摘要=head, 配對=[strip(p) for p in pairs], 非策略成交=extra[-300:], 模型未下單=[r for r in rest if r['日期'] >= start][-300:])
+
+
+def live(book_dir, cfg, B, S, overrides, actual=None, use_actual=False):
     import json
     sim = FullSim(S, B); bk = FullBook(sim, cfg['start'], cash=cfg['capital'], flows=read_flows(book_dir))
-    di = {d.strftime('%Y-%m-%d'): k for k, d in enumerate(sim.dates)}
-    bk.A.override = {(di[a], j, sd): v for (a, j, sd), v in overrides.items() if a in di}
-    i_end = B.T - 1; bk.run_to(i_end); d = sim.dates[i_end]
+    di = {d.strftime('%Y-%m-%d'): k for k, d in enumerate(sim.dates)}; af = _rawaf(sim, B)
+    # 手動回填（fills_override.csv）填的是實際（未還原）價：換算成引擎用的還原價
+    bk.A.override = {(di[a], j, sd): v * af(di[a], j) for (a, j, sd), v in overrides.items() if a in di}
+    i_end = B.T - 1
+    act_info = None
+    if actual is not None and len(actual):
+        probe = FullBook(sim, cfg['start'], cash=cfg['capital'], flows=read_flows(book_dir)); probe.A.override = dict(bk.A.override); probe.run_to(i_end)
+        pairs, extra, rest = match_actual(probe, B, actual)
+        if use_actual:                              # 實際價回填：只回填同一天成交的（不同天的仍用模型價，只做比對）
+            for p in pairs:
+                if p['差幾日'] == 0: bk.A.override.setdefault((p['k'], p['j'], 'buy' if p['買賣'] == '買' else 'sell'), p['adj'])
+        act_info = actual_summary(pairs, extra, rest, cfg['start'], use_actual, first=str(actual['日期'].min()))
+    bk.run_to(i_end); d = sim.dates[i_end]
     (book_dir / 'reports').mkdir(exist_ok=True); rep = report(bk, B, i_end)
     (book_dir / 'reports' / f'{d:%Y-%m-%d}.md').write_text(rep, encoding='utf-8')
     pd.DataFrame(bk.A.log, columns=['日期', '買賣', 'j', '股數', '價格', '原因']).assign(代碼=lambda x: B.sid[x.j]).drop(columns='j') \
@@ -234,7 +302,8 @@ def live(book_dir, cfg, B, S, overrides):
     try: write_xlsx(bk, B, i_end, cfg, book_dir / '模擬交易.xlsx')
     except PermissionError: print('！模擬交易.xlsx 正在 Excel 開著，這次沒有更新；關掉後再跑一次即可。')
     except ImportError: print('！缺少 openpyxl：請先執行 pip install openpyxl')
-    (book_dir / 'summary.json').write_text(json.dumps(summary(bk, B, i_end, cfg), ensure_ascii=False, default=str), encoding='utf-8')
+    sm = summary(bk, B, i_end, cfg); sm['實際成交'] = act_info
+    (book_dir / 'summary.json').write_text(json.dumps(sm, ensure_ascii=False, default=str), encoding='utf-8')
     if i_end in sim.RD:
         c = sim.lists(i_end); (book_dir / 'lists').mkdir(exist_ok=True)
         pd.DataFrame({'代碼': B.sid[c]}).to_csv(book_dir / 'lists' / f'{d:%Y-%m}.csv', index=False, encoding='utf-8-sig')

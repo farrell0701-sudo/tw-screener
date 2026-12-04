@@ -75,6 +75,7 @@ def run_job(build):
             for b in c['books']:
                 folder = Path(b['資料夾']).expanduser(); args = ['lab/kit/live.py', '--book', str(folder), '--spec', b['設定檔']]
                 if not (folder / 'state.json').exists(): args += ['--start', b['開始日'], '--capital', str(b['資金'])]
+                if b.get('實際價回填'): args += ['--use-actual']
                 ok &= sh(args, f"帳本：{b['名稱']}")
     except BaseException as ex:
         JOB['log'].append(f'錯誤：{ex}'); ok = False; logf('執行錯誤：' + traceback.format_exc())
@@ -147,6 +148,17 @@ class H(BaseHTTPRequestHandler):
                 if amt <= 0: raise ValueError('金額要大於 0')
                 rows = read_flows(i); rows.append({'日期': b['日期'], '類型': b['類型'], '金額': f'{amt:.0f}', '備註': b.get('備註', '')})
                 rows.sort(key=lambda r: r['日期']); write_flows(i, rows); return self._send(200, {'ok': True})
+            if u[:2] == ['api', 'import']:                         # 匯入券商成交明細（交易帳號不保留）
+                import base64, pandas as pd; sys.path.insert(0, str(KIT)); from broker import read_broker, merge
+                b = self._body(); i = int(u[2]); new = read_broker(base64.b64decode(b['data']), b.get('name', 'x.xlsx'))
+                f = Path(load_conf()['books'][i]['資料夾']).expanduser() / 'actual_fills.csv'; f.parent.mkdir(parents=True, exist_ok=True)
+                old = pd.read_csv(f, dtype={'代碼': str, '日期': str}, encoding='utf-8-sig') if f.exists() else None
+                n0 = 0 if old is None else len(old); allf = merge(old, new); allf.to_csv(f, index=False, encoding='utf-8-sig')
+                return self._send(200, {'ok': True, '讀到': len(new), '新增': len(allf) - n0, '合計': len(allf)})
+            if u[:2] == ['api', 'actual_clear']:
+                f = Path(load_conf()['books'][int(u[2])]['資料夾']).expanduser() / 'actual_fills.csv'
+                if f.exists(): f.unlink()
+                return self._send(200, {'ok': True})
             if u[:2] == ['api', 'flows_delete']:
                 i, k = int(u[2]), int(u[3]); rows = read_flows(i); rows.pop(k); write_flows(i, rows); return self._send(200, {'ok': True})
             if u == ['api', 'quit']:

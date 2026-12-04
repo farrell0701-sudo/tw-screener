@@ -21,7 +21,7 @@ td.l,th.l{text-align:left}.wrap{max-height:70vh;overflow:auto;border-radius:8px}
 .legend{font-size:12px;color:var(--mute);margin-left:6px}.legend i{display:inline-block;width:12px;height:3px;margin:0 4px 3px 10px;vertical-align:middle}
 form.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
 form.row label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px}.badge{font-size:12px;padding:1px 8px;border-radius:10px;background:#eef4ff;color:#3538cd}
-</style></head><body>
+label.btn{display:inline-block;padding:6px 12px;border:1px solid #d0d5dd;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer}</style></head><body>
 <header><h1>X 線模擬交易</h1><select id="book"></select><span class="sp"></span>
 <button class="pri" id="bRun" title="讀最新的 tw-data，重建資料面板，再計算全部帳本（約數分鐘）">更新資料並執行</button>
 <button id="bCalc" title="不重建面板，只用現有資料重算全部帳本（登記資金異動後用）">只重新計算</button>
@@ -30,7 +30,7 @@ form.row label{display:flex;flex-direction:column;font-size:12px;color:var(--mut
 <script>
 const $=s=>document.querySelector(s), fmt=(x,d=0)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=(x,d=1)=>x==null||isNaN(x)?'—':(x*100).toFixed(d)+'%', cls=x=>x>0?'pos':(x<0?'neg':'');
-const TABS=['總覽','明天的單','持股','資金曲線','月報酬','交易紀錄','資金異動','設定']; let tab='總覽', conf=null, S=null, bi=0;
+const TABS=['總覽','明天的單','持股','資金曲線','月報酬','交易紀錄','實際成交','資金異動','設定']; let tab='總覽', conf=null, S=null, bi=0;
 async function api(p,opt){const r=await fetch(p,opt);const j=await r.json();if(!r.ok)throw new Error(j['錯誤']||r.status);return j}
 function tabs(){$('#tabs').innerHTML=TABS.map(t=>`<a class="${t==tab?'on':''}" onclick="go('${t}')">${t}</a>`).join('')}
 function go(t){tab=t;tabs();render()}
@@ -69,11 +69,38 @@ function render(){const v=$('#view');if(tab=='設定')return renderConf(v);if(ta
   line('b',s['日期'],[{n:'策略',v:s['累計報酬'],c:'#2563eb'},{n:'大盤',v:s['大盤累計'],c:'#98a2b3'}],{title:'累計報酬（時間加權，扣除資金投入與取出）',pct:1,zero:1})+
   line('c',s['日期'],[{n:'回撤',v:s['回撤'],c:'#d92d20'}],{title:'回撤',pct:1,zero:1,h:220})+line('d',s['日期'],[{n:'現金比例',v:s['現金比例'],c:'#079455'}],{title:'現金比例（空頭時應自動升高）',pct:1,zero:1,h:200})}
  if(tab=='月報酬')v.innerHTML=head+bars(S['月報酬'])+table([...S['月報酬']].reverse(),[['月份'],['月報酬',null,pct,1],['大盤',null,pct,1],['超額',null,pct,1],['資金異動',null,fmt],['月底權益',null,fmt]],['月份']);
+ if(tab=='實際成交')return renderActual(v,head);
  if(tab=='交易紀錄')v.innerHTML=head+'<input id="q" placeholder="篩選代碼或名稱" oninput="ftr()"> <span class="note">最近 800 筆</span><div id="tr"></div>',ftr()}
 function ftr(){const q=($('#q')||{}).value||'';const r=[...S['交易紀錄']].reverse().filter(x=>!q||x['代碼'].includes(q)||x['名稱'].includes(q));
  $('#tr').innerHTML=table(r,[['日期'],['代碼'],['名稱'],['買賣'],['股數',null,fmt],['成交價',null,x=>fmt(x,2)],['金額',null,fmt],['已實現損益',null,fmt,1],['原因']],['日期','代碼','名稱','買賣','原因'])}
+
+function copyCodes(){const o=S['明天的單'];const txt=o.map(r=>r['代碼']).join('\n');const done=()=>$('#cpmsg').textContent=`已複製 ${o.length} 個代碼（每行一個），可貼到點精靈或下單軟體`;
+ if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(txt).then(done,()=>fb());else fb();
+ function fb(){const a=document.createElement('textarea');a.value=txt;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done()}}
+function dlOrders(){const o=S['明天的單'];const k=['代碼','名稱','動作','約股數','參考價','目標金額','目前市值'];
+ const csv='﻿'+k.join(',')+'\n'+o.map(r=>k.map(c=>r[c]??'').join(',')).join('\n');const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`下單清單_${S['資料日期']}.csv`;a.click()}
+async function importFills(inp){const f=inp.files[0];if(!f)return;const buf=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<buf.length;i+=8192)s+=String.fromCharCode(...buf.subarray(i,i+8192));
+ try{const r=await api('/api/import/'+bi,{method:'POST',body:JSON.stringify({name:f.name,data:btoa(s)})});alert(`讀到 ${r['讀到']} 筆成交，新增 ${r['新增']} 筆（重複的不會重算），合計 ${r['合計']} 筆。\n接著自動重新計算。`);tab='實際成交';run(false)}catch(x){alert(x.message)}inp.value=''}
+async function clearFills(){if(!confirm('刪除這個帳本所有已匯入的實際成交？'))return;await api('/api/actual_clear/'+bi,{method:'POST'});run(false)}
+function renderActual(v,head){const a=S['實際成交'];const P=x=>x==null?'—':(Math.abs(x)<5e-5?0:x*100).toFixed(2)+'%';
+ const up=`<p><label class="btn">匯入券商成交明細（Excel／CSV）<input type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importFills(this)"></label> <button onclick="clearFills()">清除已匯入</button></p>
+ <p class="note">從元大下載「成交明細」後匯入即可，可以重複匯入（相同的成交不會重算）。交易帳號不會被保存。程式會自動找出屬於本策略的成交，其他交易（例如融資、其他股票）列在最下面、不計入。</p>`;
+ if(!a){v.innerHTML=head+up+'<p class="note">還沒有匯入實際成交。</p>';return}const m=a['摘要'];
+ const ok=m['判定']=='符合',bad=m['判定']=='超過';
+ v.innerHTML=head+up+'<div class="grid">'+
+  card('已配對成交',m['已配對筆數']+' 筆',`模型有、你還沒下的：${m['模型成交未下單筆數']} 筆`)+
+  card('平均比模型不利',P(m['平均對模型不利']),`門檻 ${P(m['門檻'])}／邊：<b class="${bad?'pos':(ok?'neg':'')}">${m['判定']}</b>`,bad?'pos':'')+
+  card('平均比開盤價不利',P(m['平均對開盤不利']),'模型假設 0.30%')+
+  card('買進／賣出',`${P(m['買進平均對模型不利'])}／${P(m['賣出平均對模型不利'])}`,'比模型不利（正＝較差）')+
+  card('最差一筆',P(m['最差一筆']),'比模型不利')+
+  card('實際費率（手續費＋稅）',P(m['平均實際費率']),'模型：買 0.085%、賣 0.385%')+'</div>'+
+  `<p class="note">「比模型不利」：買進＝實際價高於模型價多少、賣出＝實際價低於模型價多少；正數代表比回測差，負數代表比回測好。模型價＝開盤價 ±0.30%。${m['實際價回填']?'<b>本帳本已開啟「實際價回填」：同一天成交的已用實際價計算。</b>':'帳本目前仍用模型價（可在「設定」勾選「實際價回填帳本」）。'}</p>`+
+  '<h3>配對結果</h3>'+table([...a['配對']].reverse(),[['模型日期'],['實際日期'],['差幾日'],['代碼'],['名稱'],['買賣'],['實際股數',null,fmt],['實際均價',null,x=>fmt(x,2)],['模型開盤價',null,x=>fmt(x,2)],['模型成交價',null,x=>fmt(x,2)],['比模型不利','對模型不利',P],['比開盤不利','對開盤不利',P]],['模型日期','實際日期','代碼','名稱','買賣'])+
+  '<h3>模型有成交、但沒找到你的實際成交</h3>'+table([...a['模型未下單']].reverse(),[['日期'],['代碼'],['買賣'],['原因']],['日期','代碼','買賣','原因'])+
+  '<h3>非本策略的成交（不計入）</h3>'+table(a['非策略成交'],[['日期'],['代碼'],['名稱'],['買賣'],['股數',null,fmt],['均價',null,x=>fmt(x,2)]],['日期','代碼','名稱','買賣'])}
 function orders(){const o=S['明天的單'];const t=S['今天是換股日']?'今天收盤是換股日：明天開盤依下表調整（約股數以今天收盤估，實際取整數股、可用零股）。':'非換股日：只有前一天沒成交的單（一字漲停、一字跌停、停牌）或補買會出現在這裡。';
- return `<p class="note">${t}</p>`+table(o,[['代碼'],['名稱'],['動作'],['目前市值',null,fmt],['目標金額',null,fmt],['約股數',null,fmt],['參考價',null,x=>fmt(x,2)]],['代碼','名稱','動作'])}
+ return `<p class="note">${t}</p>`+(o&&o.length?`<p><button onclick="copyCodes()">複製代碼</button> <button onclick="dlOrders()">下載下單清單（Excel 可開的 CSV）</button> <span class="note" id="cpmsg"></span></p>`:'')+table(o,[['代碼'],['名稱'],['動作'],['目前市值',null,fmt],['目標金額',null,fmt],['約股數',null,fmt],['參考價',null,x=>fmt(x,2)]],['代碼','名稱','動作'])}
 async function renderFlows(v){let rows=[];try{rows=await api('/api/flows/'+bi)}catch(e){}const eff=(S&&S['資金異動'])||[];
  v.innerHTML=`<p class="note">登記「預計投入」或「預計取出」的資金。會在<b>登記日期當天或之後的第一個換股日</b>收盤後納入計算，隔天開盤執行（也就是作用在下個月可使用的資金）。登記或刪除後，按上方「只重新計算」更新。</p>
  <form class="row" onsubmit="addFlow(event)"><label>日期<input type="date" id="fd" required></label><label>類型<select id="ft"><option>投入</option><option>取出</option></select></label>
@@ -84,9 +111,9 @@ async function addFlow(e){e.preventDefault();try{await api('/api/flows/'+bi,{met
 async function delFlow(k){if(!confirm('確定刪除這筆？'))return;await api(`/api/flows_delete/${bi}/${k}`,{method:'POST'});render()}
 function renderConf(v){v.innerHTML=`<p class="note">帳本資料夾不可放在 tw-screener 裡。開始日與資金只在帳本第一次建立時使用；之後要改，請另開新資料夾。tw-data 留空＝用 tw-screener 旁邊的 tw-data 資料夾。</p>
  <form class="row" onsubmit="saveConf(event)"><label style="flex:1">tw-data 資料夾<input id="twd" value="${conf.tw_data||''}" style="width:100%"></label></form>`+
- conf.books.map((b,i)=>`<form class="row">${['名稱','資料夾','設定檔','開始日','資金'].map(k=>`<label>${k}<input data-i="${i}" data-k="${k}" value="${b[k]}" ${k=='資料夾'?'style="width:340px"':''}></label>`).join('')}<button type="button" onclick="delBook(${i})">移除</button></form>`).join('')+
+ conf.books.map((b,i)=>`<form class="row">${['名稱','資料夾','設定檔','開始日','資金'].map(k=>`<label>${k}<input data-i="${i}" data-k="${k}" value="${b[k]}" ${k=='資料夾'?'style="width:340px"':''}></label>`).join('')}<label title="匯入的實際成交中，與模型同一天成交的，用實際價取代模型價"><input type="checkbox" data-i="${i}" data-k="實際價回填" ${b['實際價回填']?'checked':''}> 實際價回填帳本</label><button type="button" onclick="delBook(${i})">移除</button></form>`).join('')+
  `<button onclick="addBook()">新增帳本</button> <button class="pri" onclick="saveConf(event)">儲存設定</button>`}
-function readConf(){document.querySelectorAll('input[data-i]').forEach(e=>{const b=conf.books[+e.dataset.i];b[e.dataset.k]=e.dataset.k=='資金'?+e.value:e.value});conf.tw_data=$('#twd').value}
+function readConf(){document.querySelectorAll('input[data-i]').forEach(e=>{const b=conf.books[+e.dataset.i];b[e.dataset.k]=e.type=='checkbox'?e.checked:(e.dataset.k=='資金'?+e.value:e.value)});conf.tw_data=$('#twd').value}
 function addBook(){readConf();conf.books.push({'名稱':'新帳本','資料夾':'','設定檔':'x_dh5','開始日':'','資金':300000});render()}
 function delBook(i){readConf();conf.books.splice(i,1);render()}
 async function saveConf(e){e&&e.preventDefault();readConf();try{await api('/api/config',{method:'POST',body:JSON.stringify(conf)});alert('已儲存');load()}catch(x){alert(x.message)}}
