@@ -35,7 +35,9 @@ def main():
                 R[('U', hn, e)].append(r[U[i] & ok]); R[('X', hn, e)].append(r[xs & ok])
     R = {k: np.concatenate(v) for k, v in R.items()}
     curves = {f'{g}|{h}': np.percentile(R[(g, h, 'all')], PCT).tolist() for g in ('X', 'U') for h in HS}
-    (LAB / 'cache' / 'M406').mkdir(parents=True, exist_ok=True); json.dump(dict(pct=PCT, **curves), open(LAB / 'cache' / 'M406' / 'curves.json', 'w'))
+    (LAB / 'cache' / 'M406').mkdir(parents=True, exist_ok=True); fine = {f'{g}|{h}': np.percentile(R[(g, h, 'all')], np.linspace(0.5, 99.5, 100)).tolist() for g in ('X', 'U') for h in HS}
+    pf = {f'{g}|{h}': float(R[(g, h, 'all')][R[(g, h, 'all')] > 0].sum() / -R[(g, h, 'all')][R[(g, h, 'all')] < 0].sum()) for g in ('X', 'U') for h in HS}
+    json.dump(dict(pct=PCT, fine=fine, pf=pf, **curves), open(LAB / 'cache' / 'M406' / 'curves.json', 'w'))
     L = ['# M-406：X 所有訊號的報酬排序曲線（全部代碼 2005-02～2024-12，未扣成本）\n', '## 排序曲線（百分位報酬）\n| 持有 | 組 | ' + ' | '.join(f'P{p}' for p in PCT) + ' |\n|' + '---|' * (len(PCT) + 2)]
     shapes = {}
     for h in HS:
