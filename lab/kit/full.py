@@ -72,6 +72,7 @@ class Account:
     def __init__(self, sim, cash, skip, rng):
         self.sim = sim; self.sh = np.zeros(sim.N); self.cash = cash; self.eqp = cash; self.skip = skip; self.rng = rng
         self.psell = {}; self.pbuy = {}; self.log = []; self.target = None; self.override = {}
+        self.cost = np.zeros(sim.N); self.real = []          # 持股成本（含手續費、滑價）、已實現損益紀錄（只記帳，不影響報酬）
 
     def _bpx(self, i, j):
         o = self.override.get((i, int(j), 'buy')); return o if o is not None else self.sim.OA[i, j] * (1 + self.sim.SLIP)
@@ -85,8 +86,12 @@ class Account:
 
     def sellable(self, i, j): s = self.sim; return s.V[i, j] and not s.LD[i, j] and (s.OA[i, j] > 0 or s.OS[i, j])
 
+    def _book_sell(self, i, j, q, px, why):
+        s = self.sim; got = q * px * (1 - s.FEE - s.TAX); c = self.cost[j] * (q / self.sh[j]) if self.sh[j] > 0 else 0.0
+        self.cost[j] -= c; self.real.append((s.dates[i], int(j), got, c, why)); return got
+
     def _sell(self, i, j, q, why):
-        s = self.sim; px = self._spx(i, j); self.cash += q * px * (1 - s.FEE - s.TAX); self.sh[j] -= q
+        s = self.sim; px = self._spx(i, j); self._book_sell(i, j, q, px, why); self.cash += q * px * (1 - s.FEE - s.TAX); self.sh[j] -= q
         self.log.append((s.dates[i], '賣', int(j), q, px, why))
 
     def _buy(self, i, j, amt, why):
@@ -94,14 +99,14 @@ class Account:
         if a <= 0: return
         out = a * (1 + s.SLIP) / (1 - s.FEE); o = self.override.get((i, int(j), 'buy'))
         q = a / s.OA[i, j] if o is None else out * (1 - s.FEE) / o      # 有實際成交價時，股數依實際價計算
-        self.sh[j] += q; self.cash -= out
+        self.sh[j] += q; self.cash -= out; self.cost[j] += out
         self.log.append((s.dates[i], '買', int(j), q, self._bpx(i, j), why))
 
     def step(self, i, s0):
         s = self.sim; sh = self.sh; V, OA, Cf, LV = s.V, s.OA, s.Cf, s.LASTV
         held = sh > 0; dl = held & (i > LV)
         for j in np.nonzero(dl)[0]:
-            px = Cf[LV[j], j] * (1 - s.SLIP); self.cash += sh[j] * px * (1 - s.FEE - s.TAX)
+            px = Cf[LV[j], j] * (1 - s.SLIP); self._book_sell(i, j, sh[j], px, '下市'); self.cash += sh[j] * px * (1 - s.FEE - s.TAX)
             self.log.append((s.dates[i], '賣', int(j), sh[j], px, '下市（最後有效日收盤）')); sh[j] = 0; self.psell.pop(j, None); self.pbuy.pop(j, None)
         t = i - 1
         if t in s.RD and t >= s0 - 1:
@@ -138,7 +143,9 @@ class FullBook:
         self.A = Account(sim, cash, 0.0, np.random.default_rng(0)); self.equity = {}
 
     def run_to(self, i_end):
-        for i in range(self.i_start, i_end + 1): self.equity[self.sim.dates[i]] = self.A.step(i, self.i_start)
+        self.nav = {}
+        for i in range(self.i_start, i_end + 1):
+            self.equity[self.sim.dates[i]] = self.A.step(i, self.i_start); self.nav[self.sim.dates[i]] = self.A.eqp
 
 
 def report(bk, B, i):
@@ -181,7 +188,129 @@ def live(book_dir, cfg, B, S, overrides):
     pd.DataFrame(bk.A.log, columns=['日期', '買賣', 'j', '股數', '價格', '原因']).assign(代碼=lambda x: B.sid[x.j]).drop(columns='j') \
         .to_csv(book_dir / 'ledger.csv', index=False, encoding='utf-8-sig')
     pd.Series(bk.equity).to_csv(book_dir / 'daily_return.csv', header=['日報酬'], encoding='utf-8-sig')
+    try: write_xlsx(bk, B, i_end, cfg, book_dir / '模擬交易.xlsx')
+    except PermissionError: print('！模擬交易.xlsx 正在 Excel 開著，這次沒有更新；關掉後再跑一次即可。')
+    except ImportError: print('！缺少 openpyxl：請先執行 pip install openpyxl')
     if i_end in sim.RD:
         c = sim.lists(i_end); (book_dir / 'lists').mkdir(exist_ok=True)
         pd.DataFrame({'代碼': B.sid[c]}).to_csv(book_dir / 'lists' / f'{d:%Y-%m}.csv', index=False, encoding='utf-8-sig')
     return rep
+
+
+# ---------- Excel 帳本（每次執行重寫）：持股、每日權益（含圖）、月報酬、交易紀錄、說明 ----------
+
+def write_xlsx(bk, B, i, cfg, path):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.chart import LineChart, BarChart, Reference
+    sim = bk.sim; A = bk.A; sid = B.sid; d = sim.dates
+    name = B.P['meta']['name'].astype(str).to_numpy() if 'name' in B.P['meta'] else sid
+    Craw = np.asarray(B.P['C'], np.float64); Oraw = np.asarray(B.P['O'], np.float64)
+
+    def af(k, j):                                   # 還原因子＝還原收盤 ÷ 未還原收盤（換算實際股數與實際價格）
+        c = Craw[k, j]; a = sim.CA[k, j]
+        return a / c if (c > 0 and np.isfinite(a) and a > 0) else 1.0
+
+    F = Font(name='Arial', size=10); H = Font(name='Arial', size=10, bold=True, color='FFFFFF'); HF = PatternFill('solid', start_color='1F4E78')
+    wb = Workbook()
+
+    def sheet(ws, heads, widths):
+        ws.append(heads)
+        for c, w in zip(ws[1], widths):
+            c.font = H; c.fill = HF; c.alignment = Alignment(horizontal='center'); ws.column_dimensions[c.column_letter].width = w
+        ws.freeze_panes = 'A2'
+
+    # 1) 持股
+    ws = wb.active; ws.title = '持股'
+    sheet(ws, ['代碼', '名稱', '股數', '均價', '現價', '成本', '市值', '損益', '獲利率', '占權益'], [8, 12, 10, 10, 10, 12, 12, 12, 9, 9])
+    held = [j for j in np.nonzero(A.sh > 0)[0]]; held.sort(key=lambda j: -A.sh[j] * sim.Cf[i, j])
+    for r, j in enumerate(held, start=2):
+        f = af(i, j); shr = A.sh[j] * f; px = sim.Cf[i, j] / f
+        ws.append([str(sid[j]), str(name[j]), round(shr, 2), f'=IFERROR(F{r}/C{r},0)', round(px, 2), round(A.cost[j], 0), f'=C{r}*E{r}', f'=G{r}-F{r}', f'=IFERROR(H{r}/F{r},0)', None])
+    n = len(held); last = n + 1; tr = last + 2
+    ws.cell(tr, 1, '現金'); ws.cell(tr, 7, round(A.cash, 0))
+    ws.cell(tr + 1, 1, '權益合計'); ws.cell(tr + 1, 7, f'=SUM(G2:G{max(last, 2)})+G{tr}' if n else f'=G{tr}')
+    ws.cell(tr + 1, 6, f'=SUM(F2:F{last})' if n else 0); ws.cell(tr + 1, 8, f'=SUM(H2:H{last})' if n else 0)
+    ws.cell(tr + 2, 1, '期初資金'); ws.cell(tr + 2, 7, cfg['capital'])
+    ws.cell(tr + 3, 1, '總報酬率'); ws.cell(tr + 3, 7, f'=G{tr + 1}/G{tr + 2}-1')
+    ws.cell(tr + 4, 1, f"資料日期：{d[i]:%Y-%m-%d}；策略：{sim.S['name']}")
+    for r in range(2, last + 1): ws.cell(r, 10, f'=G{r}/$G${tr + 1}')
+    for row in ws.iter_rows():
+        for c in row:
+            c.font = H if c.row == 1 else (Font(name='Arial', size=10, bold=True) if c.row in (tr + 1, tr + 3) else F)
+            if c.row == 1: continue
+            if c.column in (3,): c.number_format = '#,##0'
+            if c.column in (4, 5): c.number_format = '#,##0.00'
+            if c.column in (6, 7, 8): c.number_format = '#,##0;[Red]-#,##0'
+            if c.column in (9, 10): c.number_format = '0.0%;[Red]-0.0%'
+    ws.cell(tr + 3, 7).number_format = '0.0%;[Red]-0.0%'
+
+    # 2) 每日權益
+    w2 = wb.create_sheet('每日權益'); sheet(w2, ['日期', '權益', '日報酬', '累計報酬', '高點', '回撤'], [12, 12, 9, 10, 12, 9])
+    dates = list(bk.nav)
+    for r, dt in enumerate(dates, start=2):
+        w2.append([dt.to_pydatetime().date(), round(bk.nav[dt], 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cfg["capital"]}-1'),
+                   f'=B{r}/{cfg["capital"]}-1', (f'=MAX(E{r - 1},B{r})' if r > 2 else f'=MAX({cfg["capital"]},B{r})'), f'=B{r}/E{r}-1'])
+    for row in w2.iter_rows(min_row=2):
+        row[0].number_format = 'yyyy-mm-dd'; row[1].number_format = '#,##0'; row[4].number_format = '#,##0'
+        for c in (row[2], row[3], row[5]): c.number_format = '0.00%;[Red]-0.00%'
+        for c in row: c.font = F
+    if len(dates) >= 2:
+        ch = LineChart(); ch.title = '累計報酬'; ch.height = 9; ch.width = 16; ch.roundedCorners = False
+        ch.add_data(Reference(w2, min_col=4, min_row=1, max_row=len(dates) + 1), titles_from_data=True)
+        ch.set_categories(Reference(w2, min_col=1, min_row=2, max_row=len(dates) + 1))
+        ch.x_axis.number_format = 'yyyy-mm'; ch.x_axis.tickLblSkip = max(1, len(dates) // 12); ch.x_axis.tickMarkSkip = max(1, len(dates) // 12); ch.x_axis.tickLblPos = 'low'
+        ch.y_axis.number_format = '0%'; ch.x_axis.delete = False; ch.y_axis.delete = False
+        ch.legend = None; ch.title.overlay = False
+        w2.add_chart(ch, 'H2')
+        c2 = LineChart(); c2.title = '回撤'; c2.height = 7; c2.width = 16; c2.roundedCorners = False
+        c2.add_data(Reference(w2, min_col=6, min_row=1, max_row=len(dates) + 1), titles_from_data=True)
+        c2.set_categories(Reference(w2, min_col=1, min_row=2, max_row=len(dates) + 1))
+        c2.x_axis.number_format = 'yyyy-mm'; c2.x_axis.tickLblSkip = max(1, len(dates) // 12); c2.x_axis.tickMarkSkip = max(1, len(dates) // 12); c2.x_axis.tickLblPos = 'low'
+        c2.y_axis.number_format = '0%'; c2.x_axis.delete = False; c2.y_axis.delete = False
+        c2.legend = None; c2.title.overlay = False
+        w2.add_chart(c2, 'H21')
+
+    # 3) 月報酬
+    w3 = wb.create_sheet('月報酬'); sheet(w3, ['月份', '月底權益', '月報酬', '累計報酬'], [10, 12, 9, 10])
+    ms = pd.Series(bk.nav); me = ms.groupby(ms.index.to_period('M')).last()
+    for r, (m, v) in enumerate(me.items(), start=2):
+        w3.append([str(m), round(v, 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cfg["capital"]}-1'), f'=B{r}/{cfg["capital"]}-1'])
+    for row in w3.iter_rows(min_row=2):
+        row[1].number_format = '#,##0'; row[2].number_format = '0.0%;[Red]-0.0%'; row[3].number_format = '0.0%;[Red]-0.0%'
+        for c in row: c.font = F
+    if len(me) >= 1:
+        bc = BarChart(); bc.title = '月報酬'; bc.height = 8; bc.width = 16; bc.roundedCorners = False
+        bc.add_data(Reference(w3, min_col=3, min_row=1, max_row=len(me) + 1), titles_from_data=True)
+        bc.set_categories(Reference(w3, min_col=1, min_row=2, max_row=len(me) + 1))
+        bc.y_axis.number_format = '0%'; bc.x_axis.tickLblPos = 'low'; bc.y_axis.tickLblPos = 'nextTo'; bc.x_axis.delete = False; bc.y_axis.delete = False; bc.legend = None; bc.title.overlay = False
+        w3.add_chart(bc, 'F2')
+
+    # 4) 交易紀錄（實際股數與實際價格；賣出列附已實現損益）
+    w4 = wb.create_sheet('交易紀錄'); sheet(w4, ['日期', '代碼', '名稱', '買賣', '股數', '成交價', '金額', '已實現損益', '已實現報酬率', '原因'], [12, 8, 12, 6, 10, 10, 12, 12, 11, 18])
+    di = {dt: k for k, dt in enumerate(d)}; rl = {}
+    for (dt, j, got, c, why) in A.real: rl.setdefault((dt, j), []).append((got, c))
+    for (dt, side, j, q, px, why) in A.log:
+        k = di[dt]; f = af(k, j); r = w4.max_row + 1
+        pnl = rl.get((dt, j), [None]).pop(0) if side == '賣' and rl.get((dt, j)) else None
+        w4.append([dt.to_pydatetime().date(), str(sid[j]), str(name[j]), side, round(q * f, 2), round(px / f, 2), f'=E{r}*F{r}',
+                   round(pnl[0] - pnl[1], 0) if pnl else None, (round((pnl[0] - pnl[1]) / pnl[1], 4) if pnl and pnl[1] > 0 else None), why])
+    for row in w4.iter_rows(min_row=2):
+        row[0].number_format = 'yyyy-mm-dd'; row[4].number_format = '#,##0'; row[5].number_format = '#,##0.00'; row[6].number_format = '#,##0'
+        row[7].number_format = '#,##0;[Red]-#,##0'; row[8].number_format = '0.0%;[Red]-0.0%'
+        for c in row: c.font = F
+    lr = w4.max_row
+    w4.cell(lr + 2, 1, '已實現損益合計').font = Font(name='Arial', size=10, bold=True)
+    w4.cell(lr + 2, 8, f'=SUM(H2:H{lr})').number_format = '#,##0;[Red]-#,##0'
+
+    # 5) 說明
+    w5 = wb.create_sheet('說明')
+    notes = [f"策略：{sim.S['name']}", f"開始日：{cfg['start']}；期初資金：{cfg['capital']:,.0f}", f'資料日期：{d[i]:%Y-%m-%d}',
+             '本檔每次執行 daily.bat／daily.sh 都會重寫；要自己加註記請另存新檔。',
+             '股數、成交價為實際（未還原）數字；成本含手續費與滑價。',
+             '市值以還原價計算，除權息後股數會略為增加（等同股利再投入）；均價因此會與券商帳上的均價不同。',
+             '損益＝市值 − 成本（未實現）；已實現損益記在「交易紀錄」賣出列（平均成本法）。',
+             '模擬成交價＝開盤價 ±0.30% 滑價；實際成交價可填入帳本資料夾的 fills_override.csv。']
+    for k, t in enumerate(notes, start=1): w5.cell(k, 1, t).font = F
+    w5.column_dimensions['A'].width = 100
+    wb.save(path)
