@@ -90,10 +90,13 @@ function readConf(){document.querySelectorAll('input[data-i]').forEach(e=>{const
 function addBook(){readConf();conf.books.push({'名稱':'新帳本','資料夾':'','設定檔':'x_dh5','開始日':'','資金':300000});render()}
 function delBook(i){readConf();conf.books.splice(i,1);render()}
 async function saveConf(e){e&&e.preventDefault();readConf();try{await api('/api/config',{method:'POST',body:JSON.stringify(conf)});alert('已儲存');load()}catch(x){alert(x.message)}}
+const DEAD='連不到程式：黑色視窗可能已經關掉、出錯，或被滑鼠點到而暫停。\n請看黑色視窗的訊息（被點到時按 Esc 恢復）；關掉的話重新雙擊 lab\\kit\\app.bat，再重新整理這個網頁。\n出錯紀錄在：使用者資料夾\\tw-sim\\app.log';
+function unlock(){$('#bRun').disabled=$('#bCalc').disabled=false}
 async function run(build){$('#bRun').disabled=$('#bCalc').disabled=true;const L=$('#log');L.style.display='block';L.textContent='開始…';
- try{await api('/api/run',{method:'POST',body:JSON.stringify({build})})}catch(x){L.textContent=x.message}
- const t=setInterval(async()=>{const j=await api('/api/run');L.textContent=j.log.join('\n');L.scrollTop=1e9;if(!j.running){clearInterval(t);$('#bRun').disabled=$('#bCalc').disabled=false;L.textContent+='\n'+(j.ok?'✔ 全部完成':'✘ 有步驟失敗，請看上面的訊息');loadBook()}},1500)}
+ try{await api('/api/run',{method:'POST',body:JSON.stringify({build})})}catch(x){L.textContent=(x instanceof TypeError)?DEAD:x.message;unlock();return}
+ let fail=0;const t=setInterval(async()=>{let j;try{j=await api('/api/run');fail=0}catch(e){if(++fail>=4){clearInterval(t);L.textContent+='\n\n'+DEAD;unlock()}return}
+  L.textContent=j.log.join('\n');L.scrollTop=1e9;if(!j.running){clearInterval(t);unlock();L.textContent+='\n'+(j.ok?'✔ 全部完成':'✘ 有步驟失敗，請看上面的訊息');loadBook().catch(()=>{})}},1500)}
 $('#bRun').onclick=()=>run(true);$('#bCalc').onclick=()=>run(false);
 $('#bXlsx').onclick=()=>api(`/api/open/${bi}/xlsx`,{method:'POST'}).catch(x=>alert(x.message));$('#bDir').onclick=()=>api(`/api/open/${bi}/dir`,{method:'POST'}).catch(x=>alert(x.message));
-tabs();load().catch(e=>$('#view').innerHTML='<p class="note">'+e.message+'</p>');
+tabs();load().catch(e=>$('#view').innerHTML='<p class="note" style="white-space:pre-line">'+((e instanceof TypeError)?DEAD:e.message)+'</p>');
 </script></body></html>

@@ -3,7 +3,7 @@
 # 功能：一鍵更新資料並執行所有帳本、看總覽／明天的單／持股／資金曲線／月報酬／交易紀錄、登記預計投入或取出的資金、開啟 Excel。
 # 設定（帳本清單、tw-data 位置）存在 使用者家目錄/tw-sim/app.json；帳本資料夾一律放在 tw-screener 之外（公開 repo）。
 # 只用 Python 標準函式庫；計算仍由 lab/kit/live.py 執行（與回測同一套引擎）。
-import json, os, sys, subprocess, threading, webbrowser, csv, io
+import json, os, sys, subprocess, threading, webbrowser, csv, io, traceback, datetime, socket
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
@@ -15,6 +15,19 @@ DEFAULT = {'tw_data': '', 'books': [
     {'名稱': '主候選（X ∩ 距 52 週高 ≤ 5%）', '資料夾': str(HOME / 'x_dh5'), '設定檔': 'x_dh5', '開始日': '2026-11-11', '資金': 300000},
     {'名稱': 'X 原版', '資料夾': str(HOME / 'x'), '設定檔': 'x', '開始日': '2026-11-11', '資金': 300000}]}
 JOB = {'running': False, 'log': [], 'ok': None}
+LOG = HOME / 'app.log'                                              # 出錯紀錄：程式意外結束時看這個檔
+
+
+def logf(msg):
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        with open(LOG, 'a', encoding='utf-8') as fh: fh.write(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}\n")
+    except Exception: pass
+
+
+def _hook(t, v, tb): logf('未預期錯誤：' + ''.join(traceback.format_exception(t, v, tb)))
+sys.excepthook = _hook
+threading.excepthook = lambda a: _hook(a.exc_type, a.exc_value, a.exc_traceback)
 
 
 def load_conf():
@@ -40,6 +53,7 @@ def env(c):
 
 def run_job(build):
     c = load_conf(); JOB.update(running=True, log=[], ok=None); ok = True
+    logf(f'開始執行（更新資料={build}）')
     def sh(args, label):
         JOB['log'].append(f'▶ {label}')
         p = subprocess.run([sys.executable] + args, cwd=REPO, env=env(c), capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -55,9 +69,12 @@ def run_job(build):
                 folder = Path(b['資料夾']).expanduser(); args = ['lab/kit/live.py', '--book', str(folder), '--spec', b['設定檔']]
                 if not (folder / 'state.json').exists(): args += ['--start', b['開始日'], '--capital', str(b['資金'])]
                 ok &= sh(args, f"帳本：{b['名稱']}")
-    except Exception as ex:
-        JOB['log'].append(f'錯誤：{ex}'); ok = False
+    except BaseException as ex:
+        JOB['log'].append(f'錯誤：{ex}'); ok = False; logf('執行錯誤：' + traceback.format_exc())
     JOB.update(running=False, ok=ok)
+    try: (HOME / 'last_run.log').write_text('\n'.join(JOB['log']), encoding='utf-8')
+    except Exception: pass
+    logf('執行結束：' + ('成功' if ok else '有步驟失敗（見 last_run.log）'))
 
 
 FIELDS = ['日期', '類型', '金額', '備註']
@@ -99,13 +116,14 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path).path.strip('/').split('/')
         try:
             if u == ['']: return self._send(200, (KIT / 'app.html').read_bytes(), 'text/html; charset=utf-8')
+            if u == ['api', 'ping']: return self._send(200, {'ok': True})
             if u == ['api', 'config']: return self._send(200, load_conf())
             if u == ['api', 'run']: return self._send(200, JOB)
             if u[:2] == ['api', 'book']:
                 f = Path(load_conf()['books'][int(u[2])]['資料夾']).expanduser() / 'summary.json'
                 return self._send(200, json.loads(f.read_text(encoding='utf-8')) if f.exists() else {'錯誤': '這個帳本還沒有結果：先按「更新資料並執行」。'})
             if u[:2] == ['api', 'flows']: return self._send(200, read_flows(int(u[2])))
-        except Exception as ex: return self._send(500, {'錯誤': str(ex)})
+        except Exception as ex: logf('GET 錯誤：' + traceback.format_exc()); return self._send(500, {'錯誤': str(ex)})
         self._send(404, {'錯誤': '找不到'})
 
     def do_POST(self):
@@ -127,16 +145,26 @@ class H(BaseHTTPRequestHandler):
             if u[:2] == ['api', 'open']:
                 folder = Path(load_conf()['books'][int(u[2])]['資料夾']).expanduser()
                 open_path(folder / '模擬交易.xlsx' if u[3] == 'xlsx' else folder); return self._send(200, {'ok': True})
-        except Exception as ex: return self._send(400, {'錯誤': str(ex)})
+        except Exception as ex: logf('POST 錯誤：' + traceback.format_exc()); return self._send(400, {'錯誤': str(ex)})
         self._send(404, {'錯誤': '找不到'})
 
 
 def main():
-    load_conf(); srv = ThreadingHTTPServer(('127.0.0.1', PORT), H); url = f'http://127.0.0.1:{PORT}/'
-    print(f'模擬交易程式已啟動：{url}（關閉這個視窗即結束）')
+    load_conf(); url = f'http://127.0.0.1:{PORT}/'
+    try: srv = ThreadingHTTPServer(('127.0.0.1', PORT), H)
+    except OSError as ex:
+        print(f'無法啟動：埠 {PORT} 已被使用（{ex}）。\n可能已經有一個模擬交易程式的黑色視窗開著：請關掉舊的視窗後再雙擊 app.bat。')
+        logf(f'埠 {PORT} 已被使用：{ex}'); return
+    logf(f'啟動：{url}；Python {sys.version.split()[0]}；{sys.executable}')
+    print(f'模擬交易程式已啟動：{url}')
+    print('這個黑色視窗要一直開著（可以縮小）；關掉它，網頁就會顯示「連不到程式」。')
+    print('提醒：不要用滑鼠點這個視窗裡面（Windows 會暫停程式）；若不小心點了，按一下 Esc 即可恢復。')
+    print(f'出錯紀錄：{LOG}')
     if os.environ.get('TWSIM_NOBROWSER') != '1': threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try: srv.serve_forever()
     except KeyboardInterrupt: pass
+    except BaseException: logf('伺服器錯誤：' + traceback.format_exc()); raise
+    logf('程式結束')
 
 
 if __name__ == '__main__':
