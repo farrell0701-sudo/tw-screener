@@ -9,7 +9,7 @@
  "filters": [{"kind": "lt", "factor": "WR50", "value": 20}, {"kind": "ge", "factor": "DHC250", "value": -0.05}],
  "weight": {"kind": "equal_min_n", "min_n": 10},
  "portfolio": {"skip_prob": 0.2},
- "execution": "E1",
+ "execution": "E1b",
  "costs": {"fee": 0.00085, "tax": 0.003, "slip": 0.003},
  "paths": 100
 }

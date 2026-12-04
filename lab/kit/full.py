@@ -13,7 +13,7 @@ KNOWN = {'name', 'note', 'kind', 'start', 'universe', 'rebalance', 'pool', 'filt
 def check_spec(S):
     bad = set(S) - KNOWN
     if bad: raise ValueError(f'monthly_full 設定檔有不認得的欄位：{sorted(bad)}')
-    if S['execution'] != 'E1': raise ValueError('monthly_full 只支援 execution＝E1')
+    if S['execution'] not in ('E1', 'E1b'): raise ValueError('monthly_full 只支援 execution＝E1／E1b')
     if S['weight']['kind'] != 'equal_min_n': raise ValueError(f"未支援的 weight：{S['weight']['kind']}")
 
 
@@ -32,7 +32,7 @@ class FullSim:
         self.RD = set(self.rd)
         P = S['pool']; self.PF = np.asarray(B.get(P['factor']), np.float64)
         self.FF = [(f, np.asarray(B.get(f['factor']), np.float64)) for f in S.get('filters', [])]
-        self._lists = {}
+        self._lists = {}; self.EXE = S['execution']
 
     def pool(self, t):
         P = self.S['pool']; r = self.PF[t]; jj = np.nonzero(self.U[t] & np.isfinite(r))[0]
@@ -71,7 +71,7 @@ class Account:
 
     def __init__(self, sim, cash, skip, rng):
         self.sim = sim; self.sh = np.zeros(sim.N); self.cash = cash; self.eqp = cash; self.skip = skip; self.rng = rng
-        self.psell = {}; self.pbuy = {}; self.log = []; self.target = None; self.override = {}
+        self.psell = {}; self.pbuy = {}; self.ptop = {}; self.log = []; self.target = None; self.override = {}
         self.cost = np.zeros(sim.N); self.real = []          # 持股成本（含手續費、滑價）、已實現損益紀錄（只記帳，不影響報酬）
 
     def _bpx(self, i, j):
@@ -102,6 +102,15 @@ class Account:
         self.sh[j] += q; self.cash -= out; self.cost[j] += out
         self.log.append((s.dates[i], '買', int(j), q, self._bpx(i, j), why))
 
+    def _buy_scaled(self, i, bl, rest):
+        """E1b：一批買單依可用現金等比例縮小（含手續費、滑價）；沒買到的金額記入 rest（之後有現金時補買，到下次換股為止）。"""
+        s = self.sim; need = sum(a for _, a, _ in bl) * (1 + s.SLIP) / (1 - s.FEE)
+        sc = 1.0 if need <= 0 else min(1.0, max(self.cash, 0.0) / need)
+        for j, a, why in bl:
+            if a * sc > 0: self._buy(i, j, a * sc, why)
+            left = a * (1 - sc)
+            if left > 1e-9 * self.eqp: rest[j] = rest.get(j, 0.0) + left
+
     def step(self, i, s0):
         s = self.sim; sh = self.sh; V, OA, Cf, LV = s.V, s.OA, s.Cf, s.LASTV
         held = sh > 0; dl = held & (i > LV)
@@ -110,7 +119,7 @@ class Account:
             self.log.append((s.dates[i], '賣', int(j), sh[j], px, '下市（最後有效日收盤）')); sh[j] = 0; self.psell.pop(j, None); self.pbuy.pop(j, None)
         t = i - 1
         if t in s.RD and t >= s0 - 1:
-            self.psell.clear(); self.pbuy.clear()
+            self.psell.clear(); self.pbuy.clear(); self.ptop.clear()
             c = s.lists(t); c = c[self.rng.random(len(c)) >= self.skip]
             n = len(c); w = np.full(n, 1.0 / max(n, s.MINN)) if n else np.zeros(0)
             held = sh > 0; pxv = np.where(V[i] & (OA[i] > 0), OA[i], Cf[t])
@@ -121,15 +130,28 @@ class Account:
                 q = sh[j] - (tgtv[j] / pxv[j] if pxv[j] > 0 else 0.0); q = min(q, sh[j])
                 if self.sellable(i, j): self._sell(i, j, q, '換股' if tgtv[j] == 0 else '調回目標')
                 else: self.psell[j] = q
-            for j in np.nonzero(tgtv > curv + 1e-12)[0]:
-                amt = tgtv[j] - curv[j]
-                if self.buyable(i, j): self._buy(i, j, amt, '換股' if curv[j] == 0 else '調回目標')
-                else: self.pbuy[j] = amt
+            if s.EXE == 'E1':
+                for j in np.nonzero(tgtv > curv + 1e-12)[0]:
+                    amt = tgtv[j] - curv[j]
+                    if self.buyable(i, j): self._buy(i, j, amt, '換股' if curv[j] == 0 else '調回目標')
+                    else: self.pbuy[j] = amt
+            else:                                            # E1b（L-185）：現金不足時所有買單等比例縮小，差額留待補買
+                self.ptop.clear(); bl = []
+                for j in np.nonzero(tgtv > curv + 1e-12)[0]:
+                    amt = tgtv[j] - curv[j]
+                    if self.buyable(i, j): bl.append((j, amt, '換股' if curv[j] == 0 else '調回目標'))
+                    else: self.pbuy[j] = amt
+                self._buy_scaled(i, bl, self.ptop)
         else:
             for j in list(self.psell):
                 if self.sellable(i, j): q = min(self.psell.pop(j), sh[j]); self._sell(i, j, q, '重試賣出')
-            for j in list(self.pbuy):
-                if self.buyable(i, j): self._buy(i, j, self.pbuy.pop(j), '重試買進')
+            if s.EXE == 'E1':
+                for j in list(self.pbuy):
+                    if self.buyable(i, j): self._buy(i, j, self.pbuy.pop(j), '重試買進')
+            else:
+                bl = [(j, self.pbuy.pop(j), '重試買進') for j in list(self.pbuy) if self.buyable(i, j)]
+                bl += [(j, self.ptop.pop(j), '補買') for j in list(self.ptop) if self.buyable(i, j) and self.cash > 0]
+                self._buy_scaled(i, bl, self.ptop)
         held = sh > 0
         eq = self.cash + float((sh[held] * Cf[i, held]).sum()); r = eq / self.eqp - 1; self.eqp = eq
         return r
@@ -167,10 +189,11 @@ def report(bk, B, i):
             L.append(f'| {sid[j]} | {name[j]} | {act} | {cv:,.0f} | {tg:,.0f} | {tg / Cf[i, j]:,.0f} |' if Cf[i, j] > 0 else f'| {sid[j]} | {name[j]} | {act} | {cv:,.0f} | {tg:,.0f} | — |')
         L.append('\n規則：開盤一字漲停或停牌買不到，之後每天開盤再試，直到下次換股；一字跌停或停牌賣不掉，隔天再試。\n')
     else:
-        if A.pbuy or A.psell:
+        if A.pbuy or A.psell or A.ptop:
             L.append('## 明天開盤要重試的單\n')
             for j, q in A.psell.items(): L.append(f'- 賣 {sid[j]} {name[j]}：{q:,.0f} 股')
             for j, a in A.pbuy.items(): L.append(f'- 買 {sid[j]} {name[j]}：約 {a:,.0f} 元')
+            for j, a in A.ptop.items(): L.append(f'- 補買 {sid[j]} {name[j]}：約 {a:,.0f} 元（有現金時，例如跌停股賣出後）')
             L.append('')
         if nxt: L.append(f'下次換股日：{sim.dates[nxt[0]]:%Y-%m-%d} 收盤後產生名單（隔天開盤執行）。\n')
     L += ['## 持股', '| 代碼 | 名稱 | 股數 | 收盤 | 市值 | 占權益 |', '|---|---|---|---|---|---|']

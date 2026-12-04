@@ -14,7 +14,7 @@ for name in ('x', 'x_dh5'):
     d = float((got - ref.reindex(got.index)).abs().max()); ok &= d < 1e-12
     print(f'{name}：逐日重播 {len(got)} 日、{len(bk.A.log)} 筆成交；與回測日報酬最大差 {d:.2e}')
 # 研究程式對照（X、skip 0、到 2024-12-31、滑價 0.15%）
-S = engine.load_spec('x'); S = dict(S, costs=dict(S['costs'], slip=0.0015)); sim = full.FullSim(S, B)
+S = engine.load_spec('x'); S = dict(S, costs=dict(S['costs'], slip=0.0015), execution='E1'); sim = full.FullSim(S, B)
 L171.SKIP = 0.0; L171.SLIP = 0.0015; ref = L171.XFix(B)
 a = sim.path(0, end='2024-12-31', skip=0.0)[0]; b = ref.path(0, ('all', 10, 1.0), 'E1', 1000)[0]
 d = float((a - b).abs().max()); ok &= d < 1e-12; print(f'研究程式 L171.XFix（不略過）對照：最大差 {d:.2e}')
