@@ -101,9 +101,7 @@ def main():
         ok1, ok2, ok3 = rc <= 0.30, (diff.mean() > 0) and P_ >= 0.9, st[2] >= cB[2]
         L.append(f'| {c} | {nn:.0f} | {st[0]:+.1%} | {st[1]:.1%} | {st[2]:.2f} | {by:.2f} | {raw:.2f} | {rc:.2f}{"✓" if ok1 else "✗"} | {y[worst].mean():+.2%} | '
                  f'{diff.mean():+.2%}（{P_:.2f}；{ci[0]:+.2%}～{ci[1]:+.2%}）{"✓" if ok2 else "✗"} | {"✓" if ok3 else "✗"} | {comb[2]:.2f}（{stats(D["X"])[2]:.2f}） | {turn:.0%} | {"**提名**" if ok1 and ok2 and ok3 else "不提名"} |')
-    out = LAB / 'results' / f'M414{"" if HALF == "odd" else "B"}'; out.mkdir(parents=True, exist_ok=True)
-    (out / 'summary.md').write_text('\n'.join(L) + '\n', encoding='utf-8'); D.to_csv(out / 'period_returns_summary_only.txt', sep='\t', float_format='%.5f')
-    print('\n'.join(L))
+    return dict(summary='\n'.join(L) + '\n', headline='第二報酬來源候選探索', n_variants=0)
 
 
 if __name__ == '__main__':
