@@ -40,7 +40,7 @@ def main():
     odd = np.array([s[-1].isdigit() and int(s[-1]) % 2 == 1 for s in sid])
     S = engine.load_spec('x_dh5'); sim = full.FullSim(S, B)
     U = np.asarray(B.get('U'), bool); OA = np.asarray(B.get('OA'), np.float64); CAff = np.asarray(B.get('CAff'), np.float64)
-    RD = [i for i in sim.RD if d[i] >= pd.Timestamp('2008-01-01') and d[i] <= pd.Timestamp(END)]
+    RD = [i for i in sorted(sim.rd) if d[i] >= pd.Timestamp('2008-01-01') and d[i] <= pd.Timestamp(END)]
     p = load_fin(); kix = {k: j for j, k in enumerate(keys)}
     pools = {v: {} for v in ('A30', 'A40', 'A50', 'R')}; xl = {}
     for i in RD:
@@ -72,6 +72,8 @@ def main():
     # 探索：奇數代碼 2008–15 等權組合
     fee, tax, slip = S['costs']['fee'], S['costs']['tax'], S['costs']['slip']
     E = [i for i in RD if pd.Timestamp(EXP[0]) <= d[i] <= pd.Timestamp(EXP[1])]
+    first = next(i for i in E if any(odd[j] for j in pools['A40'][i]))      # 資料可得性：連 8 季獲利需累積財報，股池第一次有名單的月份起算（股池與基準同起點）
+    E = [i for i in E if i >= first]
     def port(members_fn, cost=True):
         rets = []; w_old = {}
         for a, b in zip(E[:-1], E[1:]):
@@ -98,6 +100,7 @@ def main():
     R3 = pd.concat([sim.path(pp, sb, start='2005-01-01', end=END)[0] for sb in (1000, 2000, 3000) for pp in range(100)], axis=1).fillna(0).mean(axis=1)
     xm = pd.Series({d[a]: float((1 + R3.loc[d[a + 1]:d[b]]).prod() - 1) for a, b in zip(E[:-1], E[1:])})
     ce, me = stat(ew); ct, mt = stat(trm)
+    L.append(f"\n- 探索期實際起點：{d[first].date()}（股池第一次有名單；股池與基準同起點）。")
     L.append(f"\n## 探索：奇數代碼 2008–15 股池等權組合（每月換股、含成本；U 等權無成本）\n- U 等權：年化 {ce:+.1%}、最大回撤 {me:.1%}；TAIEX 報酬指數（同期月窗）：{ct:+.1%}／{mt:.1%}。\n")
     L.append('| 股池 | 平均檔數 | 年化 | 最大回撤 | 相對 U 等權超額 | 相對 TAIEX 超額 | 與 X 月相關（觀察） | X 最差 10% 月份：股池 − X（觀察） |\n|---|---|---|---|---|---|---|---|')
     worst = xm.nsmallest(max(1, int(round(len(xm) * 0.1)))).index
