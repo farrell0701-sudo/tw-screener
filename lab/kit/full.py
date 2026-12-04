@@ -278,6 +278,17 @@ def actual_summary(pairs, extra, rest, start, use_actual, first=None):
     return dict(摘要=head, 配對=[strip(p) for p in pairs], 非策略成交=extra[-300:], 模型未下單=[r for r in rest if r['日期'] >= start][-300:])
 
 
+def snapshot(book_dir, sm):
+    """L-186 必報：每個資料日第一次算出的結果存一列（之後重算不覆寫），驗收時與最終重播比較，量出資料事後修正的影響。"""
+    f = book_dir / 'snapshots.csv'; a = sm['帳戶']; dt = sm['資料日期']
+    if f.exists() and any(l.startswith(dt + ',') for l in f.read_text(encoding='utf-8-sig').splitlines()): return
+    row = [dt, a['權益'], a['累計報酬'], a['大盤累計'], a['目前回撤'], a['持股檔數'], ' '.join(h['代碼'] for h in sm['持股'])]
+    new = not f.exists()
+    with open(f, 'a', encoding='utf-8-sig' if new else 'utf-8', newline='') as fh:
+        if new: fh.write('資料日期,權益,累計報酬,大盤累計,目前回撤,持股檔數,持股\n')
+        fh.write(','.join(str(x) for x in row) + '\n')
+
+
 def live(book_dir, cfg, B, S, overrides, actual=None, use_actual=False):
     import json
     sim = FullSim(S, B); bk = FullBook(sim, cfg['start'], cash=cfg['capital'], flows=read_flows(book_dir))
@@ -303,6 +314,7 @@ def live(book_dir, cfg, B, S, overrides, actual=None, use_actual=False):
     except PermissionError: print('！模擬交易.xlsx 正在 Excel 開著，這次沒有更新；關掉後再跑一次即可。')
     except ImportError: print('！缺少 openpyxl：請先執行 pip install openpyxl')
     sm = summary(bk, B, i_end, cfg); sm['實際成交'] = act_info
+    snapshot(book_dir, sm)
     (book_dir / 'summary.json').write_text(json.dumps(sm, ensure_ascii=False, default=str), encoding='utf-8')
     if i_end in sim.RD:
         c = sim.lists(i_end); (book_dir / 'lists').mkdir(exist_ok=True)
