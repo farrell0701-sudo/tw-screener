@@ -143,9 +143,10 @@ class FullBook:
         self.A = Account(sim, cash, 0.0, np.random.default_rng(0)); self.equity = {}
 
     def run_to(self, i_end):
-        self.nav = {}
+        self.nav = {}; self.cashd = {}; self.nh = {}
         for i in range(self.i_start, i_end + 1):
-            self.equity[self.sim.dates[i]] = self.A.step(i, self.i_start); self.nav[self.sim.dates[i]] = self.A.eqp
+            dt = self.sim.dates[i]; self.equity[dt] = self.A.step(i, self.i_start); self.nav[dt] = self.A.eqp
+            self.cashd[dt] = self.A.cash; self.nh[dt] = int((self.A.sh > 0).sum())
 
 
 def report(bk, B, i):
@@ -245,46 +246,56 @@ def write_xlsx(bk, B, i, cfg, path):
             if c.column in (9, 10): c.number_format = '0.0%;[Red]-0.0%'
     ws.cell(tr + 3, 7).number_format = '0.0%;[Red]-0.0%'
 
-    # 2) 每日權益
-    w2 = wb.create_sheet('每日權益'); sheet(w2, ['日期', '權益', '日報酬', '累計報酬', '高點', '回撤'], [12, 12, 9, 10, 12, 9])
-    dates = list(bk.nav)
+    # 2) 每日權益（含同資金的加權報酬指數、持股檔數、現金比例）
+    w2 = wb.create_sheet('每日權益')
+    sheet(w2, ['日期', '權益', '日報酬', '累計報酬', '高點', '回撤', '大盤（同資金）', '大盤累計', '累計超額', '持股檔數', '現金比例', '大盤日報酬'], [12, 12, 9, 10, 12, 9, 13, 10, 10, 9, 9, 10])
+    dates = list(bk.nav); cap = cfg['capital']; nd = len(dates); E_ = nd + 1
+    trr = pd.Series(np.asarray(B.get('TAIEX_TR_RET'), np.float64), index=d)
     for r, dt in enumerate(dates, start=2):
-        w2.append([dt.to_pydatetime().date(), round(bk.nav[dt], 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cfg["capital"]}-1'),
-                   f'=B{r}/{cfg["capital"]}-1', (f'=MAX(E{r - 1},B{r})' if r > 2 else f'=MAX({cfg["capital"]},B{r})'), f'=B{r}/E{r}-1'])
+        w2.append([dt.to_pydatetime().date(), round(bk.nav[dt], 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cap}-1'),
+                   f'=B{r}/{cap}-1', (f'=MAX(E{r - 1},B{r})' if r > 2 else f'=MAX({cap},B{r})'), f'=B{r}/E{r}-1',
+                   (f'=G{r - 1}*(1+L{r})' if r > 2 else cap), f'=G{r}/{cap}-1', f'=D{r}-H{r}', bk.nh[dt],
+                   f'=IFERROR({round(bk.cashd[dt], 0)}/B{r},0)', (round(float(trr.get(dt, 0.0)), 6) if r > 2 else 0)])
     for row in w2.iter_rows(min_row=2):
-        row[0].number_format = 'yyyy-mm-dd'; row[1].number_format = '#,##0'; row[4].number_format = '#,##0'
-        for c in (row[2], row[3], row[5]): c.number_format = '0.00%;[Red]-0.00%'
+        row[0].number_format = 'yyyy-mm-dd'
+        for k in (1, 4, 6): row[k].number_format = '#,##0'
+        for k in (2, 3, 5, 7, 8, 11): row[k].number_format = '0.00%;[Red]-0.00%'
+        row[10].number_format = '0%'
         for c in row: c.font = F
-    if len(dates) >= 2:
-        ch = LineChart(); ch.title = '累計報酬'; ch.height = 9; ch.width = 16; ch.roundedCorners = False
-        ch.add_data(Reference(w2, min_col=4, min_row=1, max_row=len(dates) + 1), titles_from_data=True)
-        ch.set_categories(Reference(w2, min_col=1, min_row=2, max_row=len(dates) + 1))
-        ch.x_axis.number_format = 'yyyy-mm'; ch.x_axis.tickLblSkip = max(1, len(dates) // 12); ch.x_axis.tickMarkSkip = max(1, len(dates) // 12); ch.x_axis.tickLblPos = 'low'
-        ch.y_axis.number_format = '0%'; ch.x_axis.delete = False; ch.y_axis.delete = False
-        ch.legend = None; ch.title.overlay = False
-        w2.add_chart(ch, 'H2')
-        c2 = LineChart(); c2.title = '回撤'; c2.height = 7; c2.width = 16; c2.roundedCorners = False
-        c2.add_data(Reference(w2, min_col=6, min_row=1, max_row=len(dates) + 1), titles_from_data=True)
-        c2.set_categories(Reference(w2, min_col=1, min_row=2, max_row=len(dates) + 1))
-        c2.x_axis.number_format = 'yyyy-mm'; c2.x_axis.tickLblSkip = max(1, len(dates) // 12); c2.x_axis.tickMarkSkip = max(1, len(dates) // 12); c2.x_axis.tickLblPos = 'low'
-        c2.y_axis.number_format = '0%'; c2.x_axis.delete = False; c2.y_axis.delete = False
-        c2.legend = None; c2.title.overlay = False
-        w2.add_chart(c2, 'H21')
 
-    # 3) 月報酬
-    w3 = wb.create_sheet('月報酬'); sheet(w3, ['月份', '月底權益', '月報酬', '累計報酬'], [10, 12, 9, 10])
+    def line(title, cols, anchor, pct, h=8, legend=False):
+        c = LineChart(); c.title = title; c.height = h; c.width = 16; c.roundedCorners = False
+        for col in cols: c.add_data(Reference(w2, min_col=col, min_row=1, max_row=E_), titles_from_data=True)
+        c.set_categories(Reference(w2, min_col=1, min_row=2, max_row=E_))
+        c.x_axis.number_format = 'yyyy-mm'; c.x_axis.tickLblSkip = max(1, nd // 12); c.x_axis.tickMarkSkip = max(1, nd // 12); c.x_axis.tickLblPos = 'low'
+        c.y_axis.number_format = '0%' if pct else '#,##0'; c.x_axis.delete = False; c.y_axis.delete = False; c.title.overlay = False
+        if legend: c.legend.position = 'b'; c.legend.overlay = False
+        else: c.legend = None
+        w2.add_chart(c, anchor)
+    if nd >= 2:
+        line('資金曲線（策略 vs 大盤同資金）', (2, 7), 'N2', False, 9, True)
+        line('回撤', (6,), 'N21', True, 7)
+        line('現金比例', (11,), 'N36', True, 6)
+
+    # 3) 月報酬（含大盤）
+    w3 = wb.create_sheet('月報酬'); sheet(w3, ['月份', '月底權益', '月報酬', '累計報酬', '月底大盤（同資金）', '大盤月報酬', '月超額'], [10, 12, 9, 10, 14, 10, 9])
     ms = pd.Series(bk.nav); me = ms.groupby(ms.index.to_period('M')).last()
+    last_row = {m: max(k for k, dt in enumerate(dates, start=2) if dt.to_period('M') == m) for m in me.index}
     for r, (m, v) in enumerate(me.items(), start=2):
-        w3.append([str(m), round(v, 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cfg["capital"]}-1'), f'=B{r}/{cfg["capital"]}-1'])
+        w3.append([str(m), f'=每日權益!B{last_row[m]}', (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cap}-1'), f'=B{r}/{cap}-1',
+                   f'=每日權益!G{last_row[m]}', (f'=E{r}/E{r - 1}-1' if r > 2 else f'=E{r}/{cap}-1'), f'=C{r}-F{r}'])
     for row in w3.iter_rows(min_row=2):
-        row[1].number_format = '#,##0'; row[2].number_format = '0.0%;[Red]-0.0%'; row[3].number_format = '0.0%;[Red]-0.0%'
+        row[1].number_format = '#,##0'; row[4].number_format = '#,##0'
+        for k in (2, 3, 5, 6): row[k].number_format = '0.0%;[Red]-0.0%'
         for c in row: c.font = F
-    if len(me) >= 1:
-        bc = BarChart(); bc.title = '月報酬'; bc.height = 8; bc.width = 16; bc.roundedCorners = False
-        bc.add_data(Reference(w3, min_col=3, min_row=1, max_row=len(me) + 1), titles_from_data=True)
-        bc.set_categories(Reference(w3, min_col=1, min_row=2, max_row=len(me) + 1))
-        bc.y_axis.number_format = '0%'; bc.x_axis.tickLblPos = 'low'; bc.y_axis.tickLblPos = 'nextTo'; bc.x_axis.delete = False; bc.y_axis.delete = False; bc.legend = None; bc.title.overlay = False
-        w3.add_chart(bc, 'F2')
+    nm_ = len(me); M_ = nm_ + 1
+    if nm_ >= 1:
+        bc = BarChart(); bc.title = '月報酬（策略 vs 大盤）'; bc.height = 8; bc.width = 16; bc.roundedCorners = False
+        for col in (3, 6): bc.add_data(Reference(w3, min_col=col, min_row=1, max_row=M_), titles_from_data=True)
+        bc.set_categories(Reference(w3, min_col=1, min_row=2, max_row=M_))
+        bc.y_axis.number_format = '0%'; bc.x_axis.tickLblPos = 'low'; bc.y_axis.tickLblPos = 'nextTo'; bc.x_axis.delete = False; bc.y_axis.delete = False
+        bc.legend.position = 'b'; bc.legend.overlay = False; bc.title.overlay = False
+        w3.add_chart(bc, 'I2')
 
     # 4) 交易紀錄（實際股數與實際價格；賣出列附已實現損益）
     w4 = wb.create_sheet('交易紀錄'); sheet(w4, ['日期', '代碼', '名稱', '買賣', '股數', '成交價', '金額', '已實現損益', '已實現報酬率', '原因'], [12, 8, 12, 6, 10, 10, 12, 12, 11, 18])
@@ -303,6 +314,68 @@ def write_xlsx(bk, B, i, cfg, path):
     w4.cell(lr + 2, 1, '已實現損益合計').font = Font(name='Arial', size=10, bold=True)
     w4.cell(lr + 2, 8, f'=SUM(H2:H{lr})').number_format = '#,##0;[Red]-#,##0'
 
+    # 5) 觀察重點（公式連到其他工作表；藍字＝回測參考值，可自行修改）
+    w6 = wb.create_sheet('觀察重點', 1); T4 = w4.max_row - 2
+    ref = {'x_dh5': dict(n=26.7, exp=0.939, ann=0.555, dd=-0.286), 'x': dict(n=42.8, exp=0.961, ann=0.458, dd=-0.286)}.get(cfg.get('spec'), dict(n=None, exp=None, ann=None, dd=None))
+    D2, M2 = f'每日權益!$B$2:$B${E_}', f'月報酬!$C$2:$C${M_}'
+    rows = [
+        ('一、績效', None, None, None),
+        ('交易日數', f'=COUNT({D2})', None, ''),
+        ('總報酬', f'=INDEX(每日權益!$D$2:$D${E_},{nd})', None, ''),
+        ('年化報酬', '=IFERROR((1+B4)^(252/B3)-1,0)', ref['ann'], '參考：L-182 保留集 2025-01～2026-11（滑價 0.30%）。期間短於一年時年化會誇大，先看總報酬。'),
+        ('大盤同期報酬（加權報酬指數）', f'=INDEX(每日權益!$H$2:$H${E_},{nd})', None, '同一筆資金放大盤（含息）的報酬。'),
+        ('累計超額（策略 − 大盤）', '=B4-B6', None, 'X 在 L-182 保留集大約與大盤持平（X 原版）或多 8.8pt（主候選）。'),
+        ('最大回撤', f'=MIN(每日權益!$F$2:$F${E_})', ref['dd'], '參考：L-182 保留集最大回撤。'),
+        ('目前回撤', f'=INDEX(每日權益!$F$2:$F${E_},{nd})', None, ''),
+        ('Calmar（年化 ÷ 最大回撤）', '=IFERROR(B5/ABS(B8),0)', None, '至少滿一年才有意義。'),
+        ('月勝率（月報酬 > 0）', f'=IFERROR(COUNTIF({M2},">0")/COUNT({M2}),0)', None, ''),
+        ('贏大盤月份比例', f'=IFERROR(COUNTIF(月報酬!$G$2:$G${M_},">0")/COUNT(月報酬!$G$2:$G${M_}),0)', None, ''),
+        ('二、風險警示', None, None, None),
+        ('黃燈：回撤到達', -0.30, None, '2005–24 回測 X 最大回撤約 −27%～−31%（L-171），到這裡代表已接近歷史最差。'),
+        ('紅燈：回撤到達', -0.35, None, 'L-182 判準上限。超過代表比回測任何時期都差，需停下檢查。'),
+        ('目前狀態', '=IF(B9<=B15,"紅燈",IF(B9<=B14,"黃燈","正常"))', None, ''),
+        ('三、擇時與持股', None, None, None),
+        ('平均持股檔數', f'=AVERAGE(每日權益!$J$2:$J${E_})', ref['n'], '參考：L-182 保留集、不隨機略過的單一路徑（獨立複核）；模擬交易不略過任何股票，所以檔數比 300 路徑中位數多約 25%。'),
+        ('目前持股檔數', f'=INDEX(每日權益!$J$2:$J${E_},{nd})', None, ''),
+        ('平均現金比例', f'=AVERAGE(每日權益!$K$2:$K${E_})', (1 - ref['exp']) if ref['exp'] else None, '參考：同上單一路徑。大盤轉弱時現金應自動升高（隱含擇時，M-262）；若空頭時仍滿倉要留意。'),
+        ('四、交易', None, None, None),
+        ('買進筆數', f'=COUNTIF(交易紀錄!$D$2:$D${T4 + 1},"買")', None, ''),
+        ('賣出筆數', f'=COUNTIF(交易紀錄!$D$2:$D${T4 + 1},"賣")', None, ''),
+        ('已實現勝率', f'=IFERROR(COUNTIF(交易紀錄!$H$2:$H${T4 + 1},">0")/COUNT(交易紀錄!$H$2:$H${T4 + 1}),0)', None, '回測每月約 53% 的持股賺錢（M-283），勝率不高是正常的。'),
+        ('平均獲利（元）', f'=IFERROR(AVERAGEIF(交易紀錄!$H$2:$H${T4 + 1},">0"),0)', None, ''),
+        ('平均虧損（元）', f'=IFERROR(AVERAGEIF(交易紀錄!$H$2:$H${T4 + 1},"<0"),0)', None, ''),
+        ('盈虧比', '=IFERROR(B25/ABS(B26),0)', None, 'X 靠少數大賺的股票，盈虧比應明顯 > 1。'),
+        ('前 3 大獲利占已實現總損益', f'=IFERROR((LARGE(交易紀錄!$H$2:$H${T4 + 1},1)+LARGE(交易紀錄!$H$2:$H${T4 + 1},2)+LARGE(交易紀錄!$H$2:$H${T4 + 1},3))/SUM(交易紀錄!$H$2:$H${T4 + 1}),0)', None, '右尾集中度：X 的報酬來自少數股票（M-280、M-293），比例高是正常；若長期為負代表沒抓到右尾。'),
+        ('漲停買不到後重試成交筆數', f'=COUNTIF(交易紀錄!$J$2:$J${T4 + 1},"重試買進")', None, '一字漲停買不到、隔天以後才買到（L-171）。'),
+        ('跌停賣不掉後重試成交筆數', f'=COUNTIF(交易紀錄!$J$2:$J${T4 + 1},"重試賣出")', None, ''),
+        ('月週轉率', f'=IFERROR(SUMPRODUCT(交易紀錄!$G$2:$G${T4 + 1})/AVERAGE({D2})/MAX(1,COUNT({M2})),0)', 1.71, '參考：X 原版回測每月 171%（L-180）。週轉越高，滑價越吃報酬（每邊多 0.15% 約年化少 4pt）。'),
+        ('五、執行與 6 個月檢查', None, None, None),
+        ('實際成交價已填筆數（fills_override）', len(A.override), None, '填入實際成交價後，模擬帳才反映真實滑價；建議每筆都填。'),
+        ('開始日', pd.Timestamp(cfg['start']).date(), None, ''),
+        ('滿 6 個月日', '=EDATE(B34,6)', None, 'L-109 第三關：模擬交易至少 6 個月。'),
+        ('資料日期', f'=INDEX(每日權益!$A$2:$A${E_},{nd})', None, ''),
+        ('是否已滿 6 個月', '=IF(B36>=B35,"已滿","未滿")', None, '第三關的通過標準須在滿 6 個月前事前登記（尚未登記）。'),
+    ]
+    w6.append(['項目', '目前', '回測參考', '說明']); 
+    for c, wdt in zip(w6[1], (30, 14, 12, 90)): c.font = H; c.fill = HF; w6.column_dimensions[c.column_letter].width = wdt
+    pct_rows = {4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 20, 24, 28, 31}
+    for k, (lab, v, rf, note) in enumerate(rows, start=2):
+        w6.cell(k, 1, lab); w6.cell(k, 2, v); w6.cell(k, 3, rf); w6.cell(k, 4, note)
+        sec = v is None and rf is None and note is None
+        for col in range(1, 5):
+            c = w6.cell(k, col); c.font = Font(name='Arial', size=10, bold=True) if sec else F
+        if k in pct_rows:
+            for col in (2, 3): w6.cell(k, col).number_format = '0.0%;[Red]-0.0%'
+        elif k in (25, 26): w6.cell(k, 2).number_format = '#,##0;[Red]-#,##0'
+        elif k in (34, 35, 36): w6.cell(k, 2).number_format = 'yyyy-mm-dd'
+        elif k in (10, 27): w6.cell(k, 2).number_format = '0.00'
+        elif k in (18, 19): w6.cell(k, 2).number_format = '0.0'; w6.cell(k, 3).number_format = '0.0'
+        if rf is not None or k in (14, 15): w6.cell(k, 3 if rf is not None else 2).font = Font(name='Arial', size=10, color='0000FF')
+    from openpyxl.formatting.rule import CellIsRule
+    w6.conditional_formatting.add('B16', CellIsRule(operator='equal', formula=['"紅燈"'], fill=PatternFill('solid', start_color='FFC7CE')))
+    w6.conditional_formatting.add('B16', CellIsRule(operator='equal', formula=['"黃燈"'], fill=PatternFill('solid', start_color='FFEB9C')))
+    w6.freeze_panes = 'A2'
+
     # 5) 說明
     w5 = wb.create_sheet('說明')
     notes = [f"策略：{sim.S['name']}", f"開始日：{cfg['start']}；期初資金：{cfg['capital']:,.0f}", f'資料日期：{d[i]:%Y-%m-%d}',
@@ -310,7 +383,9 @@ def write_xlsx(bk, B, i, cfg, path):
              '股數、成交價為實際（未還原）數字；成本含手續費與滑價。',
              '市值以還原價計算，除權息後股數會略為增加（等同股利再投入）；均價因此會與券商帳上的均價不同。',
              '損益＝市值 − 成本（未實現）；已實現損益記在「交易紀錄」賣出列（平均成本法）。',
-             '模擬成交價＝開盤價 ±0.30% 滑價；實際成交價可填入帳本資料夾的 fills_override.csv。']
+             '模擬成交價＝開盤價 ±0.30% 滑價；實際成交價可填入帳本資料夾的 fills_override.csv。',
+             '大盤（同資金）＝期初資金投入加權報酬指數（含息）的走勢，用來比較。',
+             '觀察重點：藍字是回測參考值（可自行修改，例如警戒線）；黑字是自動計算。']
     for k, t in enumerate(notes, start=1): w5.cell(k, 1, t).font = F
     w5.column_dimensions['A'].width = 100
     wb.save(path)
