@@ -72,6 +72,7 @@ class Account:
     def __init__(self, sim, cash, skip, rng):
         self.sim = sim; self.sh = np.zeros(sim.N); self.cash = cash; self.eqp = cash; self.skip = skip; self.rng = rng
         self.psell = {}; self.pbuy = {}; self.ptop = {}; self.log = []; self.target = None; self.override = {}
+        self.flow_at = {}; self.pw = 0.0; self.fin = 0.0; self.flowlog = []   # 資金異動：換股日 t → 金額（正＝投入、負＝取出）；待取出；當日已執行淨額
         self.cost = np.zeros(sim.N); self.real = []          # 持股成本（含手續費、滑價）、已實現損益紀錄（只記帳，不影響報酬）
 
     def _bpx(self, i, j):
@@ -111,8 +112,14 @@ class Account:
             left = a * (1 - sc)
             if left > 1e-9 * self.eqp: rest[j] = rest.get(j, 0.0) + left
 
+    def _withdraw(self, i):
+        if self.pw <= 0: return
+        take = min(max(self.cash, 0.0), self.pw)
+        if take > 0:
+            self.cash -= take; self.pw -= take; self.fin -= take; self.flowlog.append((self.sim.dates[i], -take, '取出'))
+
     def step(self, i, s0):
-        s = self.sim; sh = self.sh; V, OA, Cf, LV = s.V, s.OA, s.Cf, s.LASTV
+        s = self.sim; sh = self.sh; V, OA, Cf, LV = s.V, s.OA, s.Cf, s.LASTV; self.fin = 0.0
         held = sh > 0; dl = held & (i > LV)
         for j in np.nonzero(dl)[0]:
             px = Cf[LV[j], j] * (1 - s.SLIP); self._book_sell(i, j, sh[j], px, '下市'); self.cash += sh[j] * px * (1 - s.FEE - s.TAX)
@@ -123,13 +130,17 @@ class Account:
             c = s.lists(t); c = c[self.rng.random(len(c)) >= self.skip]
             n = len(c); w = np.full(n, 1.0 / max(n, s.MINN)) if n else np.zeros(0)
             held = sh > 0; pxv = np.where(V[i] & (OA[i] > 0), OA[i], Cf[t])
-            eq = self.cash + float((sh[held] * pxv[held]).sum())
-            tgtv = np.zeros(s.N); tgtv[c] = w * eq; self.target = (t, c, w)
+            F = self.flow_at.get(t, 0.0)
+            if F > 0: self.cash += F; self.fin += F; self.flowlog.append((s.dates[i], F, '投入'))
+            elif F < 0: self.pw += -F
+            eq = self.cash + float((sh[held] * pxv[held]).sum()) - self.pw     # 待取出的錢不再投入
+            tgtv = np.zeros(s.N); tgtv[c] = w * max(eq, 0.0); self.target = (t, c, w)
             curv = sh * pxv
             for j in np.nonzero(held & (curv > tgtv + 1e-12))[0]:
                 q = sh[j] - (tgtv[j] / pxv[j] if pxv[j] > 0 else 0.0); q = min(q, sh[j])
                 if self.sellable(i, j): self._sell(i, j, q, '換股' if tgtv[j] == 0 else '調回目標')
                 else: self.psell[j] = q
+            self._withdraw(i)
             if s.EXE == 'E1':
                 for j in np.nonzero(tgtv > curv + 1e-12)[0]:
                     amt = tgtv[j] - curv[j]
@@ -145,6 +156,7 @@ class Account:
         else:
             for j in list(self.psell):
                 if self.sellable(i, j): q = min(self.psell.pop(j), sh[j]); self._sell(i, j, q, '重試賣出')
+            self._withdraw(i)
             if s.EXE == 'E1':
                 for j in list(self.pbuy):
                     if self.buyable(i, j): self._buy(i, j, self.pbuy.pop(j), '重試買進')
@@ -153,22 +165,29 @@ class Account:
                 bl += [(j, self.ptop.pop(j), '補買') for j in list(self.ptop) if self.buyable(i, j) and self.cash > 0]
                 self._buy_scaled(i, bl, self.ptop)
         held = sh > 0
-        eq = self.cash + float((sh[held] * Cf[i, held]).sum()); r = eq / self.eqp - 1; self.eqp = eq
+        eq = self.cash + float((sh[held] * Cf[i, held]).sum()); r = (eq - self.fin) / self.eqp - 1; self.eqp = eq    # 報酬扣除當日資金異動（時間加權）
         return r
 
 
 # ---------- 模擬交易（live.py 呼叫）：同一個 Account，無隨機略過、起始日不錯開 ----------
 
 class FullBook:
-    def __init__(self, sim, start, cash=1.0):
+    def __init__(self, sim, start, cash=1.0, flows=()):
+        """flows：[(日期, 金額)]，正＝投入、負＝取出；在日期當天或之後的第一個換股日（收盤決定名單、隔天開盤執行）生效。"""
         self.sim = sim; self.i_start = int(sim.dates.searchsorted(pd.Timestamp(start)))
-        self.A = Account(sim, cash, 0.0, np.random.default_rng(0)); self.equity = {}
+        self.A = Account(sim, cash, 0.0, np.random.default_rng(0)); self.equity = {}; self.capital = cash; self.flows = []
+        rds = [t for t in sim.rd if t >= self.i_start - 1]
+        for dt, amt in flows:
+            k = [t for t in rds if sim.dates[t] >= pd.Timestamp(dt)]
+            eff = k[0] if k else None
+            if eff is not None: self.A.flow_at[eff] = self.A.flow_at.get(eff, 0.0) + float(amt)
+            self.flows.append((pd.Timestamp(dt), float(amt), eff))
 
     def run_to(self, i_end):
-        self.nav = {}; self.cashd = {}; self.nh = {}
+        self.nav = {}; self.cashd = {}; self.nh = {}; self.fl = {}
         for i in range(self.i_start, i_end + 1):
             dt = self.sim.dates[i]; self.equity[dt] = self.A.step(i, self.i_start); self.nav[dt] = self.A.eqp
-            self.cashd[dt] = self.A.cash; self.nh[dt] = int((self.A.sh > 0).sum())
+            self.cashd[dt] = self.A.cash; self.nh[dt] = int((self.A.sh > 0).sum()); self.fl[dt] = self.A.fin
 
 
 def report(bk, B, i):
@@ -203,7 +222,7 @@ def report(bk, B, i):
 
 def live(book_dir, cfg, B, S, overrides):
     import json
-    sim = FullSim(S, B); bk = FullBook(sim, cfg['start'], cash=cfg['capital'])
+    sim = FullSim(S, B); bk = FullBook(sim, cfg['start'], cash=cfg['capital'], flows=read_flows(book_dir))
     di = {d.strftime('%Y-%m-%d'): k for k, d in enumerate(sim.dates)}
     bk.A.override = {(di[a], j, sd): v for (a, j, sd), v in overrides.items() if a in di}
     i_end = B.T - 1; bk.run_to(i_end); d = sim.dates[i_end]
@@ -215,6 +234,7 @@ def live(book_dir, cfg, B, S, overrides):
     try: write_xlsx(bk, B, i_end, cfg, book_dir / '模擬交易.xlsx')
     except PermissionError: print('！模擬交易.xlsx 正在 Excel 開著，這次沒有更新；關掉後再跑一次即可。')
     except ImportError: print('！缺少 openpyxl：請先執行 pip install openpyxl')
+    (book_dir / 'summary.json').write_text(json.dumps(summary(bk, B, i_end, cfg), ensure_ascii=False, default=str), encoding='utf-8')
     if i_end in sim.RD:
         c = sim.lists(i_end); (book_dir / 'lists').mkdir(exist_ok=True)
         pd.DataFrame({'代碼': B.sid[c]}).to_csv(book_dir / 'lists' / f'{d:%Y-%m}.csv', index=False, encoding='utf-8-sig')
@@ -255,33 +275,39 @@ def write_xlsx(bk, B, i, cfg, path):
     ws.cell(tr, 1, '現金'); ws.cell(tr, 7, round(A.cash, 0))
     ws.cell(tr + 1, 1, '權益合計'); ws.cell(tr + 1, 7, f'=SUM(G2:G{max(last, 2)})+G{tr}' if n else f'=G{tr}')
     ws.cell(tr + 1, 6, f'=SUM(F2:F{last})' if n else 0); ws.cell(tr + 1, 8, f'=SUM(H2:H{last})' if n else 0)
-    ws.cell(tr + 2, 1, '期初資金'); ws.cell(tr + 2, 7, cfg['capital'])
-    ws.cell(tr + 3, 1, '總報酬率'); ws.cell(tr + 3, 7, f'=G{tr + 1}/G{tr + 2}-1')
-    ws.cell(tr + 4, 1, f"資料日期：{d[i]:%Y-%m-%d}；策略：{sim.S['name']}")
+    NDD = len(bk.nav) + 1
+    ws.cell(tr + 2, 1, '累計淨投入（期初＋投入−取出）'); ws.cell(tr + 2, 7, f'=每日權益!N{NDD}')
+    ws.cell(tr + 3, 1, '累計報酬率（時間加權）'); ws.cell(tr + 3, 7, f'=每日權益!D{NDD}')
+    ws.cell(tr + 4, 1, '損益金額（權益−淨投入）'); ws.cell(tr + 4, 7, f'=G{tr + 1}-G{tr + 2}')
+    ws.cell(tr + 5, 1, f"資料日期：{d[i]:%Y-%m-%d}；策略：{sim.S['name']}")
     for r in range(2, last + 1): ws.cell(r, 10, f'=G{r}/$G${tr + 1}')
     for row in ws.iter_rows():
         for c in row:
-            c.font = H if c.row == 1 else (Font(name='Arial', size=10, bold=True) if c.row in (tr + 1, tr + 3) else F)
+            c.font = H if c.row == 1 else (Font(name='Arial', size=10, bold=True) if c.row in (tr + 1, tr + 3, tr + 4) else F)
             if c.row == 1: continue
             if c.column in (3,): c.number_format = '#,##0'
             if c.column in (4, 5): c.number_format = '#,##0.00'
             if c.column in (6, 7, 8): c.number_format = '#,##0;[Red]-#,##0'
             if c.column in (9, 10): c.number_format = '0.0%;[Red]-0.0%'
-    ws.cell(tr + 3, 7).number_format = '0.0%;[Red]-0.0%'
+    ws.cell(tr + 3, 7).number_format = '0.0%;[Red]-0.0%'; ws.cell(tr + 4, 7).number_format = '#,##0;[Red]-#,##0'; ws.cell(tr + 2, 7).number_format = '#,##0'
 
     # 2) 每日權益（含同資金的加權報酬指數、持股檔數、現金比例）
     w2 = wb.create_sheet('每日權益')
-    sheet(w2, ['日期', '權益', '日報酬', '累計報酬', '高點', '回撤', '大盤（同資金）', '大盤累計', '累計超額', '持股檔數', '現金比例', '大盤日報酬'], [12, 12, 9, 10, 12, 9, 13, 10, 10, 9, 9, 10])
+    sheet(w2, ['日期', '權益', '日報酬', '累計報酬', '績效高點', '回撤', '大盤（同資金）', '大盤累計', '累計超額', '持股檔數', '現金比例', '大盤日報酬', '資金異動', '累計淨投入', '損益金額'],
+          [12, 12, 9, 10, 10, 9, 13, 10, 10, 9, 9, 10, 11, 12, 12])
     dates = list(bk.nav); cap = cfg['capital']; nd = len(dates); E_ = nd + 1
     trr = pd.Series(np.asarray(B.get('TAIEX_TR_RET'), np.float64), index=d)
     for r, dt in enumerate(dates, start=2):
-        w2.append([dt.to_pydatetime().date(), round(bk.nav[dt], 0), (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cap}-1'),
-                   f'=B{r}/{cap}-1', (f'=MAX(E{r - 1},B{r})' if r > 2 else f'=MAX({cap},B{r})'), f'=B{r}/E{r}-1',
-                   (f'=G{r - 1}*(1+L{r})' if r > 2 else cap), f'=G{r}/{cap}-1', f'=D{r}-H{r}', bk.nh[dt],
-                   f'=IFERROR({round(bk.cashd[dt], 0)}/B{r},0)', (round(float(trr.get(dt, 0.0)), 6) if r > 2 else 0)])
+        p_ = f'B{r - 1}' if r > 2 else f'{cap}'
+        w2.append([dt.to_pydatetime().date(), round(bk.nav[dt], 0), f'=(B{r}-M{r})/{p_}-1',
+                   (f'=(1+D{r - 1})*(1+C{r})-1' if r > 2 else f'=C{r}'), (f'=MAX(E{r - 1},1+D{r})' if r > 2 else f'=MAX(1,1+D{r})'), f'=(1+D{r})/E{r}-1',
+                   (f'=G{r - 1}*(1+L{r})+M{r}' if r > 2 else f'={cap}+M{r}'), (f'=(1+H{r - 1})*(1+L{r})-1' if r > 2 else 0), f'=D{r}-H{r}', bk.nh[dt],
+                   f'=IFERROR({round(bk.cashd[dt], 0)}/B{r},0)', (round(float(trr.get(dt, 0.0)), 6) if r > 2 else 0),
+                   round(bk.fl.get(dt, 0.0), 0), (f'=N{r - 1}+M{r}' if r > 2 else f'={cap}+M{r}'), f'=B{r}-N{r}'])
     for row in w2.iter_rows(min_row=2):
         row[0].number_format = 'yyyy-mm-dd'
-        for k in (1, 4, 6): row[k].number_format = '#,##0'
+        for k in (1, 6, 12, 13): row[k].number_format = '#,##0;[Red]-#,##0'
+        row[14].number_format = '#,##0;[Red]-#,##0'; row[4].number_format = '0.000'
         for k in (2, 3, 5, 7, 8, 11): row[k].number_format = '0.00%;[Red]-0.00%'
         row[10].number_format = '0%'
         for c in row: c.font = F
@@ -301,15 +327,18 @@ def write_xlsx(bk, B, i, cfg, path):
         line('現金比例', (11,), 'N36', True, 6)
 
     # 3) 月報酬（含大盤）
-    w3 = wb.create_sheet('月報酬'); sheet(w3, ['月份', '月底權益', '月報酬', '累計報酬', '月底大盤（同資金）', '大盤月報酬', '月超額'], [10, 12, 9, 10, 14, 10, 9])
+    w3 = wb.create_sheet('月報酬'); sheet(w3, ['月份', '月底權益', '月報酬', '累計報酬', '月底大盤（同資金）', '大盤月報酬', '月超額', '大盤累計', '當月資金異動'], [10, 12, 9, 10, 14, 10, 9, 10, 12])
     ms = pd.Series(bk.nav); me = ms.groupby(ms.index.to_period('M')).last()
     last_row = {m: max(k for k, dt in enumerate(dates, start=2) if dt.to_period('M') == m) for m in me.index}
+    first_row = {m: min(k for k, dt in enumerate(dates, start=2) if dt.to_period('M') == m) for m in me.index}
     for r, (m, v) in enumerate(me.items(), start=2):
-        w3.append([str(m), f'=每日權益!B{last_row[m]}', (f'=B{r}/B{r - 1}-1' if r > 2 else f'=B{r}/{cap}-1'), f'=B{r}/{cap}-1',
-                   f'=每日權益!G{last_row[m]}', (f'=E{r}/E{r - 1}-1' if r > 2 else f'=E{r}/{cap}-1'), f'=C{r}-F{r}'])
+        lr = last_row[m]
+        w3.append([str(m), f'=每日權益!B{lr}', (f'=(1+D{r})/(1+D{r - 1})-1' if r > 2 else f'=D{r}'), f'=每日權益!D{lr}',
+                   f'=每日權益!G{lr}', (f'=(1+H{r})/(1+H{r - 1})-1' if r > 2 else f'=H{r}'), f'=C{r}-F{r}', f'=每日權益!H{lr}',
+                   f'=SUM(每日權益!M{first_row[m]}:M{lr})'])
     for row in w3.iter_rows(min_row=2):
-        row[1].number_format = '#,##0'; row[4].number_format = '#,##0'
-        for k in (2, 3, 5, 6): row[k].number_format = '0.0%;[Red]-0.0%'
+        row[1].number_format = '#,##0'; row[4].number_format = '#,##0'; row[8].number_format = '#,##0;[Red]-#,##0'
+        for k in (2, 3, 5, 6, 7): row[k].number_format = '0.0%;[Red]-0.0%'
         for c in row: c.font = F
     nm_ = len(me); M_ = nm_ + 1
     if nm_ >= 1:
@@ -407,8 +436,101 @@ def write_xlsx(bk, B, i, cfg, path):
              '市值以還原價計算，除權息後股數會略為增加（等同股利再投入）；均價因此會與券商帳上的均價不同。',
              '損益＝市值 − 成本（未實現）；已實現損益記在「交易紀錄」賣出列（平均成本法）。',
              '模擬成交價＝開盤價 ±0.30% 滑價；實際成交價可填入帳本資料夾的 fills_override.csv。',
-             '大盤（同資金）＝期初資金投入加權報酬指數（含息）的走勢，用來比較。',
+             '大盤（同資金）＝把同樣的錢（含之後的投入與取出）放在加權報酬指數（含息）的金額，用來比較。',
+             '累計報酬、月報酬、回撤都用時間加權（扣除資金投入與取出的影響）；損益金額＝權益 − 累計淨投入。',
+             '資金異動：在帳本資料夾的 cashflows.csv（或電腦程式的「資金異動」頁）登記；在登記日當天或之後的第一個換股日收盤後納入名單計算、隔天開盤執行。取出時若現金不足（例如跌停賣不掉），先取現金、其餘等賣出後再取。',
              '觀察重點：藍字是回測參考值（可自行修改，例如警戒線）；黑字是自動計算。']
     for k, t in enumerate(notes, start=1): w5.cell(k, 1, t).font = F
     w5.column_dimensions['A'].width = 100
     wb.save(path)
+
+
+def read_flows(book_dir):
+    """帳本資料夾的 cashflows.csv（日期、類型＝投入／取出、金額、備註）→ [(日期, 金額)]，取出為負。"""
+    f = book_dir / 'cashflows.csv'
+    if not f.exists(): return []
+    d = pd.read_csv(f, dtype=str, encoding='utf-8-sig').fillna('')
+    out = []
+    for _, r in d.iterrows():
+        try: amt = float(str(r['金額']).replace(',', ''))
+        except ValueError: continue
+        if amt <= 0: continue
+        out.append((r['日期'], -amt if str(r['類型']).strip() == '取出' else amt))
+    return out
+
+
+def next_rebalance_guess(after, day=10):
+    """資料最後一天之後的下一個換股日（日期 > day 的第一個平日；不含國定假日，僅供預估）。"""
+    x = pd.Timestamp(after) + pd.Timedelta(days=1)
+    while True:
+        m0 = x.replace(day=day + 1) if x.day <= day else (x + pd.offsets.MonthBegin(1)).replace(day=day + 1)
+        c = m0
+        while c.weekday() >= 5: c += pd.Timedelta(days=1)
+        if c > pd.Timestamp(after): return c
+        x = c + pd.Timedelta(days=1)
+
+
+def summary(bk, B, i, cfg):
+    """電腦程式（app.py）讀取的資料：帳戶、持股、明天的單、資金異動、權益序列、月報酬、交易紀錄。"""
+    sim = bk.sim; A = bk.A; sid = B.sid; d = sim.dates; Cf = sim.Cf
+    name = B.P['meta']['name'].astype(str).to_numpy() if 'name' in B.P['meta'] else sid
+    Craw = np.asarray(B.P['C'], np.float64)
+    def af(k, j):
+        c = Craw[k, j]; a = sim.CA[k, j]; return a / c if (c > 0 and np.isfinite(a) and a > 0) else 1.0
+    dates = list(bk.nav); nav = pd.Series(bk.nav); ret = pd.Series(bk.equity); fl = pd.Series(bk.fl).reindex(nav.index).fillna(0)
+    twr = (1 + ret).cumprod() - 1; peak = (1 + twr).cummax(); dd = (1 + twr) / peak - 1
+    trr = pd.Series(np.asarray(B.get('TAIEX_TR_RET'), np.float64), index=d).reindex(nav.index).fillna(0); trr.iloc[0] = 0
+    bm = []; g = None
+    for k, dt in enumerate(nav.index): g = (bk.capital + fl.iloc[k]) if k == 0 else g * (1 + trr.iloc[k]) + fl.iloc[k]; bm.append(g)
+    btwr = (1 + trr).cumprod() - 1; netinv = bk.capital + fl.cumsum()
+    cashr = pd.Series(bk.cashd).reindex(nav.index) / nav
+    eq = float(nav.iloc[-1]); held = list(np.nonzero(A.sh > 0)[0]); held.sort(key=lambda j: -A.sh[j] * Cf[i, j])
+    hold = []
+    for j in held:
+        f = af(i, j); shr = A.sh[j] * f; px = Cf[i, j] / f; mv = A.sh[j] * Cf[i, j]; c = A.cost[j]
+        hold.append(dict(代碼=str(sid[j]), 名稱=str(name[j]), 股數=round(shr), 均價=round(c / shr, 2) if shr else 0, 現價=round(px, 2), 成本=round(c), 市值=round(mv),
+                         損益=round(mv - c), 獲利率=round((mv - c) / c, 4) if c else 0, 占權益=round(mv / eq, 4)))
+    orders = []; reb = i in sim.RD
+    if reb:
+        c = sim.lists(i); n = len(c); w = 1.0 / max(n, sim.MINN) if n else 0.0
+        F = A.flow_at.get(i, 0.0); base = eq + max(F, 0.0) - max(-F, 0.0) - A.pw
+        cur = {int(j): A.sh[j] * Cf[i, j] for j in held}; cs = set(int(x) for x in c)
+        for j in sorted(cs | set(cur), key=lambda j: sid[j]):
+            tg = w * base if j in cs else 0.0; cv = cur.get(j, 0.0); f = af(i, j); px = Cf[i, j] / f
+            act = '賣出' if tg == 0 else ('買進' if cv == 0 else ('加碼' if tg > cv * 1.0001 else ('減碼' if tg < cv * 0.9999 else '不動')))
+            orders.append(dict(代碼=str(sid[j]), 名稱=str(name[j]), 動作=act, 目前市值=round(cv), 目標金額=round(tg), 約股數=round(abs(tg - cv) / px) if px > 0 else None, 參考價=round(px, 2)))
+    else:
+        for j, q in A.psell.items(): f = af(i, j); orders.append(dict(代碼=str(sid[j]), 名稱=str(name[j]), 動作='重試賣出', 約股數=round(q * f), 目標金額=None))
+        for j, a in A.pbuy.items(): orders.append(dict(代碼=str(sid[j]), 名稱=str(name[j]), 動作='重試買進', 目標金額=round(a), 約股數=round(a / (Cf[i, j] / af(i, j))) if Cf[i, j] > 0 else None))
+        for j, a in A.ptop.items(): orders.append(dict(代碼=str(sid[j]), 名稱=str(name[j]), 動作='補買', 目標金額=round(a), 約股數=round(a / (Cf[i, j] / af(i, j))) if Cf[i, j] > 0 else None))
+    nxt = [t for t in sim.rd if t > i]; nr = d[nxt[0]] if nxt else next_rebalance_guess(d[i], sim.S['rebalance']['day'])
+    flows = []
+    for dt, amt, eff in bk.flows:
+        flows.append(dict(日期=str(dt.date()), 類型='投入' if amt > 0 else '取出', 金額=abs(amt),
+                          生效換股日=(str(d[eff].date()) if eff is not None else f'{nr.date()}（預計）'), 狀態='已執行' if eff is not None and eff < i else '待執行'))
+    ms = nav.groupby(nav.index.to_period('M')); tw = (1 + twr)
+    mt = []
+    prev_t, prev_b = 1.0, 1.0
+    for m, g_ in ms:
+        le = g_.index[-1]; t_ = tw.loc[le]; b_ = 1 + btwr.loc[le]
+        mt.append(dict(月份=str(m), 月報酬=round(t_ / prev_t - 1, 4), 大盤=round(b_ / prev_b - 1, 4), 超額=round(t_ / prev_t - b_ / prev_b, 4), 資金異動=round(float(fl.loc[g_.index].sum())), 月底權益=round(float(g_.iloc[-1]))))
+        prev_t, prev_b = t_, b_
+    di = {dt: k for k, dt in enumerate(d)}; rl = {}
+    for (dt, j, got, c, why) in A.real: rl.setdefault((dt, j), []).append((got, c))
+    tr_ = []
+    for (dt, side, j, q, px, why) in A.log:
+        k = di[dt]; f = af(k, j); pn = rl.get((dt, j), [None]).pop(0) if side == '賣' and rl.get((dt, j)) else None
+        tr_.append(dict(日期=str(dt.date()), 代碼=str(sid[j]), 名稱=str(name[j]), 買賣=side, 股數=round(q * f), 成交價=round(px / f, 2), 金額=round(q * px),
+                        已實現損益=(round(pn[0] - pn[1]) if pn else None), 原因=why))
+    real = [r['已實現損益'] for r in tr_ if r['已實現損益'] is not None]
+    yel, red = -0.30, -0.35; cd = float(dd.iloc[-1])
+    acc = dict(權益=round(eq), 現金=round(A.cash), 累計淨投入=round(float(netinv.iloc[-1])), 損益金額=round(eq - float(netinv.iloc[-1])),
+               累計報酬=round(float(twr.iloc[-1]), 4), 大盤累計=round(float(btwr.iloc[-1]), 4), 累計超額=round(float(twr.iloc[-1] - btwr.iloc[-1]), 4),
+               最大回撤=round(float(dd.min()), 4), 目前回撤=round(cd, 4), 燈號='紅燈' if cd <= red else ('黃燈' if cd <= yel else '正常'),
+               現金比例=round(A.cash / eq, 4) if eq else 0, 持股檔數=len(held), 交易日數=len(nav), 待取出=round(A.pw),
+               已實現勝率=round(sum(1 for x in real if x > 0) / len(real), 4) if real else None,
+               月勝率=round(sum(1 for m in mt if m['月報酬'] > 0) / len(mt), 4) if mt else None)
+    ser = dict(日期=[str(x.date()) for x in nav.index], 權益=[round(float(x)) for x in nav], 大盤同資金=[round(float(x)) for x in bm], 累計淨投入=[round(float(x)) for x in netinv],
+               累計報酬=[round(float(x), 5) for x in twr], 大盤累計=[round(float(x), 5) for x in btwr], 回撤=[round(float(x), 5) for x in dd], 現金比例=[round(float(x), 4) for x in cashr])
+    return dict(策略=sim.S['name'], 設定檔=cfg.get('spec'), 開始日=cfg['start'], 期初資金=cfg['capital'], 資料日期=str(d[i].date()), 今天是換股日=bool(reb),
+                下次換股日=str(nr.date()), 帳戶=acc, 持股=hold, 明天的單=orders, 資金異動=flows, 序列=ser, 月報酬=mt, 交易紀錄=tr_[-800:])

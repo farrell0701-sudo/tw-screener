@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>X 線模擬交易</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--mute:#667085;--line:#e4e7ec;--blue:#2563eb;--red:#d92d20;--green:#079455;--amber:#dc6803}
+*{box-sizing:border-box}body{margin:0;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:#1f2a44;color:#fff;padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:17px;margin:0 12px 0 0}select,button,input{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid var(--line)}
+button{cursor:pointer;background:#fff}button.pri{background:var(--blue);color:#fff;border-color:var(--blue)}button:disabled{opacity:.5;cursor:default}
+header .sp{flex:1}nav{display:flex;gap:2px;padding:0 18px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+nav a{padding:10px 14px;cursor:pointer;color:var(--mute);border-bottom:2px solid transparent;white-space:nowrap}nav a.on{color:var(--blue);border-color:var(--blue);font-weight:600}
+main{padding:16px 18px;max-width:1300px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}.card .k{color:var(--mute);font-size:12px}.card .v{font-size:22px;font-weight:600;margin-top:4px}
+.card .s{color:var(--mute);font-size:12px;margin-top:2px}.pos{color:var(--red)}.neg{color:var(--green)}
+table{border-collapse:collapse;width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{background:#f2f4f7;color:#344054;font-weight:600;position:sticky;top:0}
+td.l,th.l{text-align:left}.wrap{max-height:70vh;overflow:auto;border-radius:8px}.note{color:var(--mute);font-size:12px;margin:8px 0}
+.lamp{display:inline-block;padding:2px 10px;border-radius:12px;font-weight:600}.lamp.正常{background:#dcfae6;color:#067647}.lamp.黃燈{background:#fef0c7;color:#b54708}.lamp.紅燈{background:#fee4e2;color:#b42318}
+#log{white-space:pre-wrap;background:#0f172a;color:#cbd5e1;padding:10px;border-radius:8px;font-family:Consolas,monospace;font-size:12px;max-height:240px;overflow:auto;display:none;margin-bottom:12px}
+.chart{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:12px}.chart h3{margin:2px 4px 6px;font-size:14px}
+.legend{font-size:12px;color:var(--mute);margin-left:6px}.legend i{display:inline-block;width:12px;height:3px;margin:0 4px 3px 10px;vertical-align:middle}
+form.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+form.row label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px}.badge{font-size:12px;padding:1px 8px;border-radius:10px;background:#eef4ff;color:#3538cd}
+</style></head><body>
+<header><h1>X 線模擬交易</h1><select id="book"></select><span class="sp"></span>
+<button class="pri" id="bRun" title="讀最新的 tw-data，重建資料面板，再計算全部帳本（約數分鐘）">更新資料並執行</button>
+<button id="bCalc" title="不重建面板，只用現有資料重算全部帳本（登記資金異動後用）">只重新計算</button>
+<button id="bXlsx">開啟 Excel</button><button id="bDir">開啟資料夾</button></header>
+<nav id="tabs"></nav><main><div id="log"></div><div id="view"></div></main>
+<script>
+const $=s=>document.querySelector(s), fmt=(x,d=0)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=(x,d=1)=>x==null||isNaN(x)?'—':(x*100).toFixed(d)+'%', cls=x=>x>0?'pos':(x<0?'neg':'');
+const TABS=['總覽','明天的單','持股','資金曲線','月報酬','交易紀錄','資金異動','設定']; let tab='總覽', conf=null, S=null, bi=0;
+async function api(p,opt){const r=await fetch(p,opt);const j=await r.json();if(!r.ok)throw new Error(j['錯誤']||r.status);return j}
+function tabs(){$('#tabs').innerHTML=TABS.map(t=>`<a class="${t==tab?'on':''}" onclick="go('${t}')">${t}</a>`).join('')}
+function go(t){tab=t;tabs();render()}
+async function load(){conf=await api('/api/config');$('#book').innerHTML=conf.books.map((b,i)=>`<option value="${i}">${b['名稱']}</option>`).join('');$('#book').value=bi;await loadBook()}
+async function loadBook(){S=await api('/api/book/'+bi);render()}
+$('#book').onchange=e=>{bi=+e.target.value;loadBook()};
+function table(rows,cols,left=[]){if(!rows||!rows.length)return '<p class="note">（沒有資料）</p>';
+ return '<div class="wrap"><table><tr>'+cols.map(c=>`<th class="${left.includes(c[0])?'l':''}">${c[0]}</th>`).join('')+'</tr>'+rows.map(r=>'<tr>'+cols.map(c=>{const v=r[c[1]??c[0]];const f=c[2]||(x=>x??'—');const k=c[3]?cls(v):'';return `<td class="${left.includes(c[0])?'l':''} ${k}">${f(v)}</td>`}).join('')+'</tr>').join('')+'</table></div>'}
+function card(k,v,s='',c=''){return `<div class="card"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`}
+function line(id,dates,series,opt={}){const W=1200,H=opt.h||300,P={l:70,r:16,t:10,b:28};const all=series.flatMap(s=>s.v).filter(x=>x!=null);if(!all.length)return '';
+ let lo=Math.min(...all),hi=Math.max(...all);if(opt.zero){lo=Math.min(lo,0);hi=Math.max(hi,0)}if(hi==lo){hi+=1;lo-=1}const pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+ const n=dates.length,X=i=>P.l+(W-P.l-P.r)*(n<=1?0:i/(n-1)),Y=v=>P.t+(H-P.t-P.b)*(1-(v-lo)/(hi-lo));
+ let g='';for(let k=0;k<=5;k++){const v=lo+(hi-lo)*k/5,y=Y(v);g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}" stroke="#eaecf0"/><text x="${P.l-6}" y="${y+4}" font-size="12" text-anchor="end" fill="#667085">${opt.pct?pct(v,0):fmt(v)}</text>`}
+ const step=Math.max(1,Math.floor(n/8));for(let i=0;i<n;i+=step)g+=`<text x="${X(i)}" y="${H-8}" font-size="12" text-anchor="middle" fill="#667085">${dates[i].slice(0,7)}</text>`;
+ const ps=series.map(s=>`<polyline fill="none" stroke="${s.c}" stroke-width="2" points="${s.v.map((v,i)=>v==null?'':X(i)+','+Y(v)).join(' ')}"/>`).join('');
+ const lg=series.map(s=>`<i style="background:${s.c}"></i>${s.n}`).join('');
+ return `<div class="chart"><h3>${opt.title}<span class="legend">${lg}</span></h3><svg viewBox="0 0 ${W} ${H}" width="100%">${g}${ps}</svg></div>`}
+function bars(m){const W=1200,H=260,P={l:60,r:16,t:10,b:28};if(!m.length)return '';const vs=m.flatMap(r=>[r['月報酬'],r['大盤']]);let lo=Math.min(0,...vs),hi=Math.max(0,...vs);const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
+ const n=m.length,bw=(W-P.l-P.r)/n,Y=v=>P.t+(H-P.t-P.b)*(1-(v-lo)/(hi-lo));let g='';for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4,y=Y(v);g+=`<line x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}" stroke="#eaecf0"/><text x="${P.l-6}" y="${y+4}" font-size="12" text-anchor="end" fill="#667085">${pct(v,0)}</text>`}
+ m.forEach((r,i)=>{const x=P.l+i*bw;[[r['月報酬'],'#2563eb',0],[r['大盤'],'#98a2b3',1]].forEach(([v,c,k])=>{const y0=Y(0),y1=Y(v);g+=`<rect x="${x+bw*.12+k*bw*.38}" y="${Math.min(y0,y1)}" width="${bw*.36}" height="${Math.abs(y1-y0)}" fill="${c}"/>`});
+ if(n<=24||i%Math.ceil(n/12)==0)g+=`<text x="${x+bw/2}" y="${H-8}" font-size="11" text-anchor="middle" fill="#667085">${r['月份']}</text>`});
+ return `<div class="chart"><h3>月報酬<span class="legend"><i style="background:#2563eb"></i>策略<i style="background:#98a2b3"></i>大盤</span></h3><svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg></div>`}
+function render(){const v=$('#view');if(tab=='設定')return renderConf(v);if(tab=='資金異動')return renderFlows(v);
+ if(!S||S['錯誤']){v.innerHTML=`<p class="note">${S?S['錯誤']:'讀取中…'}</p>`;return}const A=S['帳戶'];
+ const head=`<p class="note">${S['策略']}｜資料日期 ${S['資料日期']}｜開始 ${S['開始日']}｜下次換股日 ${S['下次換股日']}${S['今天是換股日']?'｜<b>今天是換股日：明天開盤換股</b>':''}</p>`;
+ if(tab=='總覽'){v.innerHTML=head+'<div class="grid">'+
+  card('權益',fmt(A['權益']),`現金 ${fmt(A['現金'])}（${pct(A['現金比例'])}）`)+card('損益金額',fmt(A['損益金額']),`累計淨投入 ${fmt(A['累計淨投入'])}`,cls(A['損益金額']))+
+  card('累計報酬（時間加權）',pct(A['累計報酬']),`大盤 ${pct(A['大盤累計'])}`,cls(A['累計報酬']))+card('累計超額',pct(A['累計超額']),'策略 − 大盤',cls(A['累計超額']))+
+  card('目前回撤',pct(A['目前回撤']),`最大 ${pct(A['最大回撤'])}`)+card('風險燈號',`<span class="lamp ${A['燈號']}">${A['燈號']}</span>`,'黃燈 −30%／紅燈 −35%')+
+  card('持股檔數',A['持股檔數'],`交易日數 ${A['交易日數']}`)+card('月勝率',pct(A['月勝率'],0),`已實現勝率 ${pct(A['已實現勝率'],0)}`)+(A['待取出']?card('待取出',fmt(A['待取出']),'現金不足，賣出後再取'):'')+'</div>'+
+  line('c1',S['序列']['日期'],[{n:'權益',v:S['序列']['權益'],c:'#2563eb'},{n:'大盤（同資金）',v:S['序列']['大盤同資金'],c:'#98a2b3'},{n:'累計淨投入',v:S['序列']['累計淨投入'],c:'#f79009'}],{title:'資金曲線'})+
+  `<h3>明天的單</h3>`+orders()}
+ if(tab=='明天的單')v.innerHTML=head+orders();
+ if(tab=='持股')v.innerHTML=head+table(S['持股'],[['代碼'],['名稱'],['股數',null,fmt],['均價',null,x=>fmt(x,2)],['現價',null,x=>fmt(x,2)],['成本',null,fmt],['市值',null,fmt],['損益',null,fmt,1],['獲利率',null,pct,1],['占權益',null,pct]],['代碼','名稱'])+'<p class="note">股數、均價為實際（未還原）數字；市值用還原價計算，除權息後股數會略增（等同股利再投入），均價會和券商帳上不同。</p>';
+ if(tab=='資金曲線'){const s=S['序列'];v.innerHTML=head+line('a',s['日期'],[{n:'權益',v:s['權益'],c:'#2563eb'},{n:'大盤（同資金）',v:s['大盤同資金'],c:'#98a2b3'},{n:'累計淨投入',v:s['累計淨投入'],c:'#f79009'}],{title:'資金曲線（金額）',h:320})+
+  line('b',s['日期'],[{n:'策略',v:s['累計報酬'],c:'#2563eb'},{n:'大盤',v:s['大盤累計'],c:'#98a2b3'}],{title:'累計報酬（時間加權，扣除資金投入與取出）',pct:1,zero:1})+
+  line('c',s['日期'],[{n:'回撤',v:s['回撤'],c:'#d92d20'}],{title:'回撤',pct:1,zero:1,h:220})+line('d',s['日期'],[{n:'現金比例',v:s['現金比例'],c:'#079455'}],{title:'現金比例（空頭時應自動升高）',pct:1,zero:1,h:200})}
+ if(tab=='月報酬')v.innerHTML=head+bars(S['月報酬'])+table([...S['月報酬']].reverse(),[['月份'],['月報酬',null,pct,1],['大盤',null,pct,1],['超額',null,pct,1],['資金異動',null,fmt],['月底權益',null,fmt]],['月份']);
+ if(tab=='交易紀錄')v.innerHTML=head+'<input id="q" placeholder="篩選代碼或名稱" oninput="ftr()"> <span class="note">最近 800 筆</span><div id="tr"></div>',ftr()}
+function ftr(){const q=($('#q')||{}).value||'';const r=[...S['交易紀錄']].reverse().filter(x=>!q||x['代碼'].includes(q)||x['名稱'].includes(q));
+ $('#tr').innerHTML=table(r,[['日期'],['代碼'],['名稱'],['買賣'],['股數',null,fmt],['成交價',null,x=>fmt(x,2)],['金額',null,fmt],['已實現損益',null,fmt,1],['原因']],['日期','代碼','名稱','買賣','原因'])}
+function orders(){const o=S['明天的單'];const t=S['今天是換股日']?'今天收盤是換股日：明天開盤依下表調整（約股數以今天收盤估，實際取整數股、可用零股）。':'非換股日：只有前一天沒成交的單（一字漲停、一字跌停、停牌）或補買會出現在這裡。';
+ return `<p class="note">${t}</p>`+table(o,[['代碼'],['名稱'],['動作'],['目前市值',null,fmt],['目標金額',null,fmt],['約股數',null,fmt],['參考價',null,x=>fmt(x,2)]],['代碼','名稱','動作'])}
+async function renderFlows(v){let rows=[];try{rows=await api('/api/flows/'+bi)}catch(e){}const eff=(S&&S['資金異動'])||[];
+ v.innerHTML=`<p class="note">登記「預計投入」或「預計取出」的資金。會在<b>登記日期當天或之後的第一個換股日</b>收盤後納入計算，隔天開盤執行（也就是作用在下個月可使用的資金）。登記或刪除後，按上方「只重新計算」更新。</p>
+ <form class="row" onsubmit="addFlow(event)"><label>日期<input type="date" id="fd" required></label><label>類型<select id="ft"><option>投入</option><option>取出</option></select></label>
+ <label>金額（元）<input type="number" id="fa" min="1" step="1" required></label><label>備註<input id="fn" placeholder="例如：年終獎金"></label><button class="pri">新增</button></form>`+
+ table(rows.map((r,k)=>({...r,'生效換股日':(eff[k]||{})['生效換股日']||'（重新計算後顯示）','狀態':(eff[k]||{})['狀態']||'',k})),[['日期'],['類型'],['金額',null,x=>fmt(+x)],['備註'],['生效換股日'],['狀態'],['','k',k=>`<button onclick="delFlow(${k})">刪除</button>`]],['日期','類型','備註','生效換股日','狀態']);
+ $('#fd').valueAsDate=new Date()}
+async function addFlow(e){e.preventDefault();try{await api('/api/flows/'+bi,{method:'POST',body:JSON.stringify({'日期':$('#fd').value,'類型':$('#ft').value,'金額':$('#fa').value,'備註':$('#fn').value})});render()}catch(x){alert(x.message)}}
+async function delFlow(k){if(!confirm('確定刪除這筆？'))return;await api(`/api/flows_delete/${bi}/${k}`,{method:'POST'});render()}
+function renderConf(v){v.innerHTML=`<p class="note">帳本資料夾不可放在 tw-screener 裡。開始日與資金只在帳本第一次建立時使用；之後要改，請另開新資料夾。tw-data 留空＝用 tw-screener 旁邊的 tw-data 資料夾。</p>
+ <form class="row" onsubmit="saveConf(event)"><label style="flex:1">tw-data 資料夾<input id="twd" value="${conf.tw_data||''}" style="width:100%"></label></form>`+
+ conf.books.map((b,i)=>`<form class="row">${['名稱','資料夾','設定檔','開始日','資金'].map(k=>`<label>${k}<input data-i="${i}" data-k="${k}" value="${b[k]}" ${k=='資料夾'?'style="width:340px"':''}></label>`).join('')}<button type="button" onclick="delBook(${i})">移除</button></form>`).join('')+
+ `<button onclick="addBook()">新增帳本</button> <button class="pri" onclick="saveConf(event)">儲存設定</button>`}
+function readConf(){document.querySelectorAll('input[data-i]').forEach(e=>{const b=conf.books[+e.dataset.i];b[e.dataset.k]=e.dataset.k=='資金'?+e.value:e.value});conf.tw_data=$('#twd').value}
+function addBook(){readConf();conf.books.push({'名稱':'新帳本','資料夾':'','設定檔':'x_dh5','開始日':'','資金':300000});render()}
+function delBook(i){readConf();conf.books.splice(i,1);render()}
+async function saveConf(e){e&&e.preventDefault();readConf();try{await api('/api/config',{method:'POST',body:JSON.stringify(conf)});alert('已儲存');load()}catch(x){alert(x.message)}}
+async function run(build){$('#bRun').disabled=$('#bCalc').disabled=true;const L=$('#log');L.style.display='block';L.textContent='開始…';
+ try{await api('/api/run',{method:'POST',body:JSON.stringify({build})})}catch(x){L.textContent=x.message}
+ const t=setInterval(async()=>{const j=await api('/api/run');L.textContent=j.log.join('\n');L.scrollTop=1e9;if(!j.running){clearInterval(t);$('#bRun').disabled=$('#bCalc').disabled=false;L.textContent+='\n'+(j.ok?'✔ 全部完成':'✘ 有步驟失敗，請看上面的訊息');loadBook()}},1500)}
+$('#bRun').onclick=()=>run(true);$('#bCalc').onclick=()=>run(false);
+$('#bXlsx').onclick=()=>api(`/api/open/${bi}/xlsx`,{method:'POST'}).catch(x=>alert(x.message));$('#bDir').onclick=()=>api(`/api/open/${bi}/dir`,{method:'POST'}).catch(x=>alert(x.message));
+tabs();load().catch(e=>$('#view').innerHTML='<p class="note">'+e.message+'</p>');
+</script></body></html>
