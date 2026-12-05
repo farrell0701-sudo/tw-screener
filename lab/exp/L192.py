@@ -40,7 +40,7 @@ def main():
         x, y = med(b2, lo, hi)['Calmar'], med(k2, lo, hi)['Calmar']; ok2 &= y >= x - 0.15; L.append(f'| {s} | {x:.2f} | {y:.2f} | {y - x:+.2f} |')
     L.append(f"\n滑價壓力：**{'通過' if ok2 else '不通過'}**\n")
     # 三、容量（固定名單、不含略過）
-    AMT = np.asarray(B.get('AMT20'), np.float64); sim = full.FullSim(S, B)
+    AMT = np.asarray(B.F['AMT20'], np.float64); sim = full.FullSim(S, B)
     rd = [i for i in sim.rd if pd.Timestamp('2016-01-01') <= d[i] <= END]; rows = []
     for t in rd:
         c = sim.lists(t); n = len(c)
