@@ -42,7 +42,7 @@ def events(B, d):
     vol = np.asarray(B.P['V'], np.float64); vol = np.where(V, vol, np.nan); vma = pd.DataFrame(vol).rolling(20, min_periods=20).mean().to_numpy()
     WB = weekly_bias(d, H, L, C)
     T, N = C.shape; Cf = pd.DataFrame(C).ffill().to_numpy()
-    nbreak = np.zeros((T, N), int)
+    nbreak = np.zeros((T, N), int); mintop = np.full((T, N), np.inf)
     for j in range(N):
         h = H[:, j]; c = Cf[:, j]; lo = L[:, j]; a = atr[:, j]
         hh = np.where(np.isfinite(h), h, -np.inf)
@@ -57,28 +57,29 @@ def events(B, d):
             end = br[0] if len(br) else len(seg_c) - 1
             touch = np.nonzero((seg_h[:end + 1] >= bot) & (seg_l[:end + 1] <= top))[0]
             pts = np.concatenate([[-1], touch]); gapmax = np.diff(np.concatenate([pts, [end]])).max() if len(pts) else end + 1
-            if len(br) and gapmax <= 140: nbreak[cfm + 1 + end, j] += 1
+            if len(br) and gapmax <= 140:
+                k = cfm + 1 + end; nbreak[k, j] += 1; mintop[k, j] = min(mintop[k, j], top)
     with np.errstate(all='ignore'):
         top_used = None
         body = (C - O); bodyout_ok = body > 0
         pc = np.vstack([np.full((1, N), np.nan), Cf[:-1]])
-    return dict(O=O, H=H, L=L, C=C, tr=tr, atr=atr, vol=vol, vma=vma, WB=WB, nb=nbreak)
+    return dict(O=O, H=H, L=L, C=C, tr=tr, atr=atr, vol=vol, vma=vma, WB=WB, nb=nbreak, top=mintop)
 
 
 def main(parity=1, HI='2015-12-31', tag='M-468'):
     B, d, fs = setup(); T = len(d); sid = np.asarray(B.sid).astype(str); U, OA = fs.U, fs.OA
     par = np.array([s[-1].isdigit() and int(s[-1]) % 2 == parity for s in sid]); CA = np.asarray(B.get('CAff'), np.float64)
     POOL = np.asarray(B.get('pool'), bool)
-    cache = LAB / 'cache' / 'M468' / 'ev.npz'
+    cache = LAB / 'cache' / 'M468' / 'ev2.npz'
     if cache.exists(): E = dict(np.load(cache))
     else:
         E = events(B, d); cache.parent.mkdir(parents=True, exist_ok=True); np.savez_compressed(cache, **{k: v for k, v in E.items()})
-    O, H, L, C, tr, atr, vol, vma, WB, nb = (E[k] for k in ('O', 'H', 'L', 'C', 'tr', 'atr', 'vol', 'vma', 'WB', 'nb'))
+    O, H, L, C, tr, atr, vol, vma, WB, nb, TOP = (E[k] for k in ('O', 'H', 'L', 'C', 'tr', 'atr', 'vol', 'vma', 'WB', 'nb', 'top'))
     with np.errstate(all='ignore'):
         rng = np.maximum(H - L, 1e-9); clv = (C - L) / rng; volr = vol / vma
         g1 = (C > O) & (((C - O) - np.maximum(0, 0)) > 0)            # 收紅；實體突破比例需用壓力價，近似：收盤−開盤中至少 32% 在昨收之上
         pcl = pd.DataFrame(C).ffill().shift(1).to_numpy()
-        g1 = (C > O) & ((C - np.maximum(O, pcl)) / np.maximum(C - O, 1e-9) >= 0.32)
+        g1 = (C > O) & ((C - np.maximum(O, TOP)) / np.maximum(C - O, 1e-9) >= 0.32)
         g2 = tr >= 1.02 * atr; g3 = ~(vol > 0) | (volr >= 1.10); g4 = WB >= 0
         strength = (35 * np.minimum(1, tr / atr / 2) + 30 * clv + 20 * np.minimum(1, volr / 2.5) + 15 * np.where(nb > 1, 0.4, 0)) / 100 * 100
     EV1 = (nb > 0) & g1 & g2 & g3 & g4; EV2 = EV1 & (strength >= 38)
@@ -112,7 +113,7 @@ def main(parity=1, HI='2015-12-31', tag='M-468'):
         L_.append(f'| {nm} | {int(D[f"{g}n20"].sum()):,} | {n20.mean():.0f} | {tot20:+.2%} | {tot60:+.2%} | {lt:.1%} | {rt:.1%} | {dm:+.2%}（{dt:.1f}） | {dm6:+.2%} | {"✓" if ok else "—"} |')
     head = ('提名：' + '、'.join(nom)) if nom else '兩個變體都不提名'
     L_.insert(1, f'**{head}**\n')
-    L_.append('\n執行備註：未實作指標的「同側相近壓力合併」與「最多 12 個壓力」上限；實體突破比例以前一日收盤近似壓力價（壓力價 ≤ 前日收盤之上緣附近）。')
+    L_.append('\n執行備註：未實作指標的「同側相近壓力合併」與「最多 12 個壓力」上限；同日突破多個壓力時，實體突破比例用其中最低的壓力上緣。（首次執行誤以前一日收盤近似壓力價，已改回登記定義並重跑，判準不變。）')
     return dict(summary='\n'.join(L_) + '\n', headline=head, n_variants=0)
 
 
