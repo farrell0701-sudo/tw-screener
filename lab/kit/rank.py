@@ -16,12 +16,15 @@
 #   market_flag    flag、min_days：大盤旗標為真且已持有 ≥ min_days 日出場。時間類。
 #   bear_stop      flag、pct：進場前一日或當日旗標為真時，收盤 < 進場價 ×(1−pct) 出場。
 #   hold_random    lo、hi：進場時抽持有天數 lo～hi−1（含進場日），到期出場。時間類。
+#   stop_pct       pct：收盤 < 進場價 ×(1−pct) 出場（L-197 起）。
+#   trail_after    act、back：最高收盤曾 ≥ 進場價 ×(1＋act) 後，收盤 < 最高收盤 ×(1−back) 出場（L-197 起）。
+#   below_ma       n：還原收盤 < 還原收盤 n 日均線 出場（L-197 起）。
 import numpy as np, pandas as pd
 from data import Base
 
 KNOWN = {'name', 'note', 'kind', 'start', 'signals', 'rank', 'entry_block', 'portfolio', 'exits', 'delist', 'costs', 'paths'}
 SIGFLAG = {'BELOW200': ('below', 'xgate'), 'BEAR_MODE': ('bear_mode',), 'IAKF_OFF': ('off',)}   # 大盤旗標 → signals daily 欄（BELOW200＝指數 < rules.ma 日均線）
-EXITS = {'trail_atr_pct', 'breakeven', 'max_hold', 'market_flag', 'bear_stop', 'hold_random'}
+EXITS = {'trail_atr_pct', 'breakeven', 'max_hold', 'market_flag', 'bear_stop', 'hold_random', 'stop_pct', 'trail_after', 'below_ma'}
 TIMED = {'max_hold', 'market_flag', 'hold_random'}
 
 
@@ -95,6 +98,7 @@ class RankSim:
                 d = self.ATRP[t - 1, j] * e['k']; p['d'] = e['lo'] if not np.isfinite(d) else min(max(d, e['lo']), e['hi']); p['hi'] = p['px']
             elif k == 'bear_stop': p['bear'] = bool(self.flags[e['flag']][t - 1]); p['vd'] = e['pct']
             elif k == 'hold_random': p['hold'] = int(rng.integers(e['lo'], e['hi']))
+            elif k == 'trail_after': p['hi'] = p['px']
 
     def _exit(self, p, t, j, cc, timed_only):
         held = t - p['t0'] + 1
@@ -113,7 +117,20 @@ class RankSim:
                 if (self.flags[e['flag']][t] or p['bear']) and cc < p['px'] * (1 - p['vd']): return e['why']
             elif k == 'hold_random':
                 if held >= p['hold']: return e['why']
+            elif k == 'stop_pct':
+                if cc < p['px'] * (1 - e['pct']): return e['why']
+            elif k == 'trail_after':
+                if p['hi'] >= p['px'] * (1 + e['act']) and cc < p['hi'] * (1 - e['back']): return e['why']
+            elif k == 'below_ma':
+                ma = self._ma(e['n'])
+                if np.isfinite(ma[t, j]) and self.Cf[t, j] < ma[t, j]: return e['why']
         return None
+
+    def _ma(self, n):
+        if not hasattr(self, '_MA'): self._MA = {}
+        if n not in self._MA:
+            self._MA[n] = pd.DataFrame(np.where(self.VALID, self.Cf, np.nan)).ffill().rolling(n, min_periods=n).mean().to_numpy()
+        return self._MA[n]
 
     def path(self, p_, end=None, ban=None, seed_base=1000):
         """第 p_ 條擾動路徑：起始日錯開 p_ mod 20、種子 1000＋p_、每日候選以 daily_drop 機率略過（L-113 1b）。
@@ -124,7 +141,7 @@ class RankSim:
         s0 = self.s0 + p_ % 20; Ov, Cf, CA, RK, VALID = self.Ov, self.Cf, self.CA, self.RK, self.VALID
         FEE, TAX, SLIP = self.FEE, self.TAX, self.SLIP
         cash = 1.0; pos = {}; sell, buy = {}, []; eq = np.full(self.T, np.nan); ex = np.full(self.T, np.nan); tr = []
-        trail = any(e['kind'] == 'trail_atr_pct' for e in S['exits'])
+        trail = any(e['kind'] in ('trail_atr_pct', 'trail_after') for e in S['exits'])
 
         def close(j, p, t, px, why):
             cash_in = p['sh'] * px * (1 - FEE - TAX)
