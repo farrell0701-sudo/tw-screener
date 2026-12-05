@@ -20,7 +20,7 @@ def main():
     sg = sig_for(B, {'v_ind': False}); RK = np.asarray(sg['RKV'], np.float64)
     Tr = np.asarray(B.get('TLD'), np.float64); U = np.asarray(B.get('U'), bool)
     V = np.asarray(B.F['VALID'], bool); CA = np.where(V, np.asarray(B.get('CAff'), np.float64), np.nan)
-    R = pd.DataFrame(CA).pct_change(fill_method=None).to_numpy(); R[~V] = np.nan
+    R = pd.DataFrame(CA).pct_change(fill_method=None).to_numpy(copy=True); R[~V] = np.nan
     OA = np.asarray(B.get('OA'), np.float64); OA = np.where(V & (OA > 0), OA, np.nan); OAf = pd.DataFrame(OA).ffill().to_numpy()
     LU = np.asarray(B.get('LUL'), bool)
     ind = B.P['meta']['industry'].to_numpy(); kn = pd.notna(ind)
