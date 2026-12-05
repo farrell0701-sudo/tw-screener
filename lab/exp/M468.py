@@ -66,7 +66,7 @@ def events(B, d):
     return dict(O=O, H=H, L=L, C=C, tr=tr, atr=atr, vol=vol, vma=vma, WB=WB, nb=nbreak, top=mintop)
 
 
-def main(parity=1, HI='2015-12-31', tag='M-468'):
+def main(parity=1, HI='2015-12-31', tag='M-468', eras=None):
     B, d, fs = setup(); T = len(d); sid = np.asarray(B.sid).astype(str); U, OA = fs.U, fs.OA
     par = np.array([s[-1].isdigit() and int(s[-1]) % 2 == parity for s in sid]); CA = np.asarray(B.get('CAff'), np.float64)
     POOL = np.asarray(B.get('pool'), bool)
@@ -111,7 +111,17 @@ def main(parity=1, HI='2015-12-31', tag='M-468'):
         ok = dm >= 0.01 and dt >= 2 and lt - plt <= 0.01 and n20.mean() >= 10
         if ok: nom.append(nm)
         L_.append(f'| {nm} | {int(D[f"{g}n20"].sum()):,} | {n20.mean():.0f} | {tot20:+.2%} | {tot60:+.2%} | {lt:.1%} | {rt:.1%} | {dm:+.2%}（{dt:.1f}） | {dm6:+.2%} | {"✓" if ok else "—"} |')
+    if eras:
+        L_.append('\n分期（事件 − 強勢池，20 日）：')
+        for g in ('e1', 'e2'):
+            a20 = M[f'{g}20'] / M[f'{g}n20']; p20 = M['pool20'] / M['pooln20']; dd = (a20 - p20).dropna(); parts = []
+            for nm_, a, b in eras:
+                s_ = dd[(dd.index >= pd.Timestamp(a)) & (dd.index <= pd.Timestamp(b))]; mm, tt = nw(s_); parts.append(f'{nm_} {mm:+.2%}（t {tt:.1f}）')
+                if mm <= 0 and g == 'e1': nom = [x for x in nom if '強度' in x]
+                if mm <= 0 and g == 'e2': nom = [x for x in nom if '強度' not in x]
+            L_.append(f'- {g}：' + '、'.join(parts))
     head = ('提名：' + '、'.join(nom)) if nom else '兩個變體都不提名'
+    if tag.endswith('B'): head = head.replace('提名', '確認通過').replace('兩個變體都不提名', '確認不通過')
     L_.insert(1, f'**{head}**\n')
     L_.append('\n執行備註：未實作指標的「同側相近壓力合併」與「最多 12 個壓力」上限；同日突破多個壓力時，實體突破比例用其中最低的壓力上緣。（首次執行誤以前一日收盤近似壓力價，已改回登記定義並重跑，判準不變。）')
     return dict(summary='\n'.join(L_) + '\n', headline=head, n_variants=0)
