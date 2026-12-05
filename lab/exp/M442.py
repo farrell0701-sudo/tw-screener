@@ -32,7 +32,7 @@ def main():
     for t in range(t0, tend):
         if t in months or pidx is None:
             win = R[max(0, t - 250):t]; ok = U[t - 1] & (np.isfinite(win).sum(0) >= 200); idx = np.nonzero(ok)[0]
-            Cm = pd.DataFrame(win[:, idx]).corr(min_periods=150).to_numpy(); np.fill_diagonal(Cm, -np.inf); Cm = np.nan_to_num(Cm, nan=-np.inf)
+            W = win[:, idx]; mu = np.nanmean(W, 0); sd = np.nanstd(W, 0); Z = np.nan_to_num((W - mu) / np.where(sd > 0, sd, np.nan)); Cm = (Z.T @ Z) / len(Z); np.fill_diagonal(Cm, -np.inf)
             pidx = np.full((N, NPEER), -1); pidx[idx] = idx[np.argsort(-Cm, axis=1)[:, :NPEER]]
         ev = np.nonzero(np.isfinite(RK[t]))[0]
         if not len(ev): continue
@@ -52,7 +52,7 @@ def main():
     sets = {'探索：奇數 2005–15': D[D.odd & (D.t <= '2015-12-31')], '確認：偶數 2005–2024-11': D[~D.odd], '全部 2016–2024-11': D[D.t >= '2016-01-01']}
     L = [f'# M-442：同業群 vs 現況產業過濾（V4.1 事件、不含產業過濾；開盤 → 20 日後開盤，超額相對 U 等權；{D.t.min():%Y-%m}～{D.t.max():%Y-%m}）\n',
          f'事件數 {len(D)}；同業通過率 {D.peer.mean():.0%}、現況產業通過率 {D.lab.mean():.0%}、兩者同判 {(D.peer == D.lab).mean():.0%}\n',
-         '註：同業分數與現況產業分數都是「該股的群體 T_ld 中位數」在當日 U 內各股同一分數中的百分位（同 signals.py 做法）。\n']
+         '註：相關係數以「各股標準化後缺值補 0」計算（缺值少時近似逐對相關）。同業分數與現況產業分數都是「該股的群體 T_ld 中位數」在當日 U 內各股同一分數中的百分位（同 signals.py 做法）。\n']
     res = {}
     st = lambda s: f'{len(s)} | {s.ex.mean():+.2%} | {s.ex.median():+.2%} | {(s.ex <= -0.10).mean():.1%} | {(s.ex >= 0.15).mean():.1%}'
     for nm, S in sets.items():
