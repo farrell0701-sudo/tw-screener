@@ -35,21 +35,22 @@ def turns(X):
 
 
 def main():
-    B = Base(); d = pd.DatetimeIndex(B.dates); T, N = len(d), B.N
-    V = np.asarray(B.F['VALID'], bool); CA = np.asarray(B.F['CA'], np.float64); Cf = np.asarray(B.get('CAff'), np.float64)
+    B = Base(); d0 = pd.DatetimeIndex(B.dates); ts = int(d0.searchsorted(pd.Timestamp('2004-01-01'))); d = d0[ts:]; T, N = len(d), B.N
+    cut = lambda a, dt=np.float64: np.asarray(a)[ts:].astype(dt)
+    V = cut(B.F['VALID'], bool); CA = cut(B.F['CA']); Cf = cut(B.get('CAff'))
     af = np.where(CA > 0, Cf / CA, np.nan)
     C = pd.DataFrame(np.where(V, Cf, np.nan)).ffill().to_numpy()
-    H = pd.DataFrame(np.where(V, np.asarray(B.F['HA'], np.float64) * af, np.nan)).ffill().to_numpy()
-    L_ = pd.DataFrame(np.where(V, np.asarray(B.F['LA'], np.float64) * af, np.nan)).ffill().to_numpy()
+    H = pd.DataFrame(np.where(V, cut(B.F['HA']) * af, np.nan)).ffill().to_numpy()
+    L_ = pd.DataFrame(np.where(V, cut(B.F['LA']) * af, np.nan)).ffill().to_numpy()
     up = supertrend(H, L_, C)
-    run = np.zeros((T, N), int)
+    run = np.zeros((T, N), np.int16)
     for t in range(1, T): run[t] = np.where(up[t], run[t - 1] + 1, 0)
     E1 = ema(np.log(C), 12); E2 = ema(E1, 12); E3 = ema(E2, 12)
-    TRIX = np.full((T, N), np.nan); TRIX[1:] = 1e4 * (E3[1:] - E3[:-1])
-    F1 = ema(C, 12); F2 = ema(F1, 12); F3 = ema(F2, 12); TEMA = 3 * F1 - 3 * F2 + F3
-    U = np.asarray(B.get('U'), bool); pool = np.asarray(B.get('pool'), bool)
-    OA = np.asarray(B.get('OA'), np.float64); OA = np.where(V & (OA > 0), OA, np.nan); OAf = pd.DataFrame(OA).ffill().to_numpy()
-    LU = np.asarray(B.get('LUL'), bool)
+    TRIX = np.full((T, N), np.nan); TRIX[1:] = 1e4 * (E3[1:] - E3[:-1]); del E1, E2, E3
+    F1 = ema(C, 12); F2 = ema(F1, 12); F3 = ema(F2, 12); TEMA = 3 * F1 - 3 * F2 + F3; del F1, F2, F3
+    U = cut(B.get('U'), bool); pool = cut(B.get('pool'), bool)
+    OA = cut(B.get('OA')); OA = np.where(V & (OA > 0), OA, np.nan); OAf = pd.DataFrame(OA).ffill().to_numpy()
+    LU = cut(B.get('LUL'), bool)
     odd = (pd.Series(B.sid).str[-1].astype(int) % 2 == 1).to_numpy()
     cond = U & V & up & (run >= 10)
     t0 = int(d.searchsorted(pd.Timestamp('2005-03-01'))); t1 = int(d.searchsorted(END, side='right')) - 21
@@ -61,33 +62,34 @@ def main():
     for h in HS:
         r = OAf[np.minimum(np.arange(T) + 1 + h, T - 1)] / OA[np.minimum(np.arange(T) + 1, T - 1)] - 1
         r = np.clip(r, -0.5, 0.5); bm = np.nanmean(np.where(U & np.isfinite(r), r, np.nan), axis=1)
-        ex[h] = r - bm[:, None]
+        ex[h] = (r - bm[:, None]).astype(np.float32); del r
     buyok = ~np.vstack([LU[1:], np.zeros((1, N), bool)])
-    rows = []
-    for nm, X in (('TRIX', TRIX), ('TEMA', TEMA)):
-        sell, buy, rise, fall = turns(X)
-        for lab, M in (('賣點', sell), ('買點', buy & buyok), ('續升日', rise), ('續降日', fall), ('基準（全部）', np.ones((T, N), bool))):
-            mk = cond & M; mk[:t0] = False; mk[t1:] = False
-            ti, jj = np.nonzero(mk)
-            df = pd.DataFrame({'ind': nm, 'g': lab, 't': d[ti], 'odd': odd[jj], 'pool': pool[ti, jj], 'top': fmax[ti, jj] < Cv[ti, jj], 'brk': fdn[ti, jj],
-                               **{f'e{h}': ex[h][ti, jj] for h in HS}})
-            rows.append(df)
-    D = pd.concat(rows, ignore_index=True)
-    sets = {'探索：奇數 2005–15': lambda x: x[x.odd & (x.t <= '2015-12-31')], '確認：偶數 2005–2024-11': lambda x: x[~x.odd],
-            '全部 2016–2024-11': lambda x: x[x.t >= '2016-01-01'], '趨勢股子集（T_ld 池）全部 2005–2024-11': lambda x: x[x.pool]}
+    del OA, OAf, H, L_, CA, af
+    tmask = np.zeros(T, bool); tmask[t0:t1] = True
+    tt = d.to_numpy()
+    sets = {'探索：奇數 2005–15': (tmask & (tt <= np.datetime64('2015-12-31')))[:, None] & odd[None, :],
+            '確認：偶數 2005–2024-11': tmask[:, None] & ~odd[None, :],
+            '全部 2016–2024-11': (tmask & (tt >= np.datetime64('2016-01-01')))[:, None] & np.ones((1, N), bool),
+            '趨勢股子集（T_ld 池）全部 2005–2024-11': tmask[:, None] & pool}
+
+    def stat(mk):
+        e5, e10, e20 = ex[5][mk], ex[10][mk], ex[20][mk]; k = np.isfinite(e20)
+        return dict(n=int(k.sum()), e5=np.nanmean(e5), e10=np.nanmean(e10), e20=np.nanmean(e20), med=np.nanmedian(e20),
+                    lt=np.mean(e20[k] <= -0.1), rt=np.mean(e20[k] >= 0.15), top=np.mean(top[mk][k]), brk=np.mean(fdn[mk][k]))
+    top = fmax < Cv
     L = ['# M-445：趨勢股（Supertrend(10,3) 多方 ≥ 10 日）中 TRIX／TEMA 12 轉折（開盤口徑，超額相對 U 等權）\n']
     res = {}
-    for ind in ('TRIX', 'TEMA'):
+    for ind, X in (('TRIX', TRIX), ('TEMA', TEMA)):
+        sell, buy, rise, fall = turns(X); groups = {'賣點': sell, '續升日': rise, '買點': buy & buyok, '續降日': fall, '基準（全部）': np.ones((T, N), bool)}
         L.append(f'\n# {ind} 12')
-        for sn, f in sets.items():
-            S = f(D[D.ind == ind]); base = S[S.g == '基準（全部）']
+        for sn, sm in sets.items():
+            R = {g: stat(cond & sm & M) for g, M in groups.items()}
             L += [f'\n## {sn}', '| 組 | 筆數 | 5 日 | 10 日 | 20 日 | 20 日中位數 | 20 日左尾 ≤ −10% | 20 日右尾 ≥ +15% | 賣在高點率 | 20 日內跌破 ST |', '|---|---|---|---|---|---|---|---|---|---|']
-            for g in ('賣點', '續升日', '買點', '續降日', '基準（全部）'):
-                s = S[S.g == g]
-                L.append(f'| {g} | {len(s)} | {s.e5.mean():+.2%} | {s.e10.mean():+.2%} | {s.e20.mean():+.2%} | {s.e20.median():+.2%} | {(s.e20 <= -0.1).mean():.1%} | {(s.e20 >= 0.15).mean():.1%} | {s.top.mean():.1%} | {s.brk.mean():.1%} |')
-            sl, by = S[S.g == '賣點'], S[S.g == '買點']
-            res[(ind, sn)] = (sl.e20.mean() - base.e20.mean(), (sl.top.mean() - base.top.mean()) * 100, by.e20.mean() - base.e20.mean())
+            for g, r in R.items():
+                L.append(f"| {g} | {r['n']} | {r['e5']:+.2%} | {r['e10']:+.2%} | {r['e20']:+.2%} | {r['med']:+.2%} | {r['lt']:.1%} | {r['rt']:.1%} | {r['top']:.1%} | {r['brk']:.1%} |")
+            b0 = R['基準（全部）']; res[(ind, sn)] = (R['賣點']['e20'] - b0['e20'], (R['賣點']['top'] - b0['top']) * 100, R['買點']['e20'] - b0['e20'])
             a = res[(ind, sn)]; L.append(f'賣點 − 基準：20 日 {a[0]:+.2%}、賣在高點率 {a[1]:+.1f}pt｜買點 − 基準：20 日 {a[2]:+.2%}')
+        del sell, buy, rise, fall, groups
     k1, k2 = ('TRIX', '探索：奇數 2005–15'), ('TRIX', '確認：偶數 2005–2024-11')
     sok = all(res[k][0] <= -0.01 and res[k][1] >= 5 for k in (k1, k2)); bok = all(res[k][2] >= 0.01 for k in (k1, k2))
     # 雙巴程度：每段多方趨勢（ST 多方且 run ≥ 10 起算到轉空）中的 TRIX 賣點次數
