@@ -46,27 +46,29 @@ class HoldSim(CapSim):
         self._live = False; return pd.Series(ret[i0:T], index=self.dates[i0:T]), A
 
 
-def runs(sim, end, start=None):
-    R, ST, LG = [], [], []
+def runs(sim, end, start=None, d=None, bear=None):
+    R, ST = [], []
     for sb in SEEDS:
         for p in range(NP):
-            r, A = sim.path(p, sb, end=end, start=start); R.append(r); ST.append(A.st); LG.append(A.log)
-    return R, ST, LG
+            r, A = sim.path(p, sb, end=end, start=start); R.append(r)
+            if d is not None: ST.append(pstat(A, d, bear))
+            del A
+    return R, ST
 
 
-def stats(sim, ST, LG, d, bear, lo, hi):
-    tov, cash, cashb, nh, hold = [], [], [], [], []
-    ilo, ihi = d.searchsorted(pd.Timestamp(lo)), d.searchsorted(pd.Timestamp(hi), side='right')
-    for st, lg in zip(ST, LG):
-        s = pd.DataFrame(st, columns=['i', 'sv', 'cash', 'nh']); s = s[(s.i >= ilo) & (s.i < ihi)]
-        yrs = len(s) / 245; tov.append(s.sv.sum() / yrs); cash.append(s.cash.mean()); nh.append(s.nh.mean())
-        b = bear[s.i.to_numpy()]; cashb.append(s.cash[b].mean() if b.any() else np.nan)
-        op = {}; dur = []
-        for (dt, side, j, q, px, why) in lg:
-            if side == '買' and j not in op: op[j] = dt
-            elif side == '賣' and why in ('換股', '下市（最後有效日收盤）') and j in op: dur.append((dt - op.pop(j)).days / 30.4)
-        hold.append(np.mean(dur) if dur else np.nan)
-    return dict(換手=np.median(tov), 現金=np.median(cash), 空頭現金=np.nanmedian(cashb), 檔數=np.median(nh), 持有月=np.nanmedian(hold))
+def pstat(A, d, bear, lo='2005-01-01', hi=None):
+    hi = hi or str(END.date())
+    s = pd.DataFrame(A.st, columns=['i', 'sv', 'cash', 'nh']); ilo, ihi = d.searchsorted(pd.Timestamp(lo)), d.searchsorted(pd.Timestamp(hi), side='right')
+    s = s[(s.i >= ilo) & (s.i < ihi)]; yrs = len(s) / 245; b = bear[s.i.to_numpy()]
+    op = {}; dur = []
+    for (dt, side, j, q, px, why) in A.log:
+        if side == '買' and j not in op: op[j] = dt
+        elif side == '賣' and why in ('換股', '下市（最後有效日收盤）') and j in op: dur.append((dt - op.pop(j)).days / 30.4)
+    return dict(換手=s.sv.sum() / yrs, 現金=s.cash.mean(), 空頭現金=s.cash[b].mean() if b.any() else np.nan, 檔數=s.nh.mean(), 持有月=np.mean(dur) if dur else np.nan)
+
+
+def stats(ST):
+    D = pd.DataFrame(ST); return D.median().to_dict()
 
 
 def main():
@@ -76,19 +78,19 @@ def main():
     base = full.FullSim(S, B); b0 = base.path(0, 1000, end=end)[0]; b7 = base.path(7, 2000, end=end)[0]
     h0 = HoldSim(S, B, None)
     assert np.allclose(h0.path(0, 1000, end=end)[0], b0) and np.allclose(h0.path(7, 2000, end=end)[0], b7), '持有規則關閉時不等於基準'
-    XP, XS, XL = runs(HoldSim(S, B, None), end); V, VS, VL, SIM = {}, {}, {}, {}
+    XP, XS = runs(HoldSim(S, B, None), end, d=d, bear=bear); V, VS, SIM = {}, {}, {}
     for k in KS:
-        sm = HoldSim(S, B, k); nm = f'k＝{k:.0%}'; V[nm], VS[nm], VL[nm] = runs(sm, end); SIM[nm] = sm
+        sm = HoldSim(S, B, k); nm = f'k＝{k:.0%}'; V[nm], VS[nm] = runs(sm, end, d=d, bear=bear); SIM[nm] = sm
     tl, J, T = compare(V, XP, trp, crit=False)
     tb = T['X 原版（N=10）']
     L = ['# L-196：x_dh5 長抱＋離高出場（3 組種子 × 100 路徑中位數；到 2024-12-31）\n', '基準＝`x_dh5`（表中「X 原版（N=10）」）；持有規則關閉時已驗證逐日等於基準。\n'] + tl
     # 換手與持有統計
-    sb = stats(None, XS, XL, d, bear, '2005-01-01', end)
+    sb = stats(XS)
     L += ['\n## 換手與持有（2005–2024，100 路徑 × 3 種子中位數）', '| 版本 | 年換手（賣出 ÷ 權益） | 換手變化 | 平均持股檔數 | 平均現金 | 多空點之下平均現金 | 平均持有月數 |', '|---|---|---|---|---|---|---|',
           f"| 基準 | {sb['換手']:.1f} 倍 | — | {sb['檔數']:.1f} | {sb['現金']:.0%} | {sb['空頭現金']:.0%} | {sb['持有月']:.1f} |"]
     SS = {}
     for nm in V:
-        s = stats(None, VS[nm], VL[nm], d, bear, '2005-01-01', end); SS[nm] = s
+        s = stats(VS[nm]); SS[nm] = s
         L.append(f"| {nm} | {s['換手']:.1f} 倍 | {s['換手'] / sb['換手'] - 1:+.0%} | {s['檔數']:.1f} | {s['現金']:.0%} | {s['空頭現金']:.0%} | {s['持有月']:.1f} |")
     # 年度
     yr = lambda P: E.path_mean(P).groupby(lambda x: x.year).apply(lambda s: (1 + s).prod() - 1)
