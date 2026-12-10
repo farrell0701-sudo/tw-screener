@@ -75,6 +75,7 @@
 ### 資料與引擎
 - **資料**：tw-data 標籤 `v1.1.1`（`../tw-data-v1.1.1`；L-163 起），固定用標籤不用 main，讀取規則見 tw-data 的 `CONTRACT.md`。研究面板 `end = 2026-11-13`（之後是前瞻保留集）。換標籤：改 `lab/config.toml` → `panel.py` → `feat.py AF` → `signals.py fix`，登記寫明標籤。v1.1 面板備份 `lab/cache/panel_v11`、`lab/cache/v11/`。
 - **引擎**：`lab/data/panel.py` → `lab/core/{feat,signals,sim,evalu,run}.py`；實驗腳本 `lab/exp/<編號>.py`，以 `python lab/core/run.py <編號>` 執行（未登記拒絕執行、自動存登記原文與結果並提交）。測試 `lab/core/test_*.py`。只用修正模式 `fix`。沒有 pyarrow 時加 `PYTHONPATH=lab/tools/pqshim`。
+- **研發工作台** `lab/workbench/`（2026-12-11，Jupyter；使用者電腦雙擊 `open_workbench.bat`）：因子庫（價格技術／營收／籌碼／大盤，參數可調）、`quantiles` 分位數曲線、`events` 條件事件＋`Exit` 出場、IC／相關／覆蓋；每次查詢自動存 `lab/workbench/runs/`（不入庫）並標記是否用到保留集；`wb.for_claude()` 產生摘要貼給 Claude。工作台查詢＝未登記觀察，要用須登記 M 系列。說明見 `lab/workbench/README.md`。
 - **積木式引擎** `lab/kit/`：設定檔式回測與模擬交易（`live.py`，步驟見 `lab/kit/README.md`），已逐筆重現 L-158、L-113／L-163。新策略測試優先寫成設定檔。
 - **編號**：主線 M 自 M-400 起；M-300～399、L-200～299 屬書線（status.py 自動跳過）。試驗數三個 N 見第 3 節「多重檢定」；全域 N 以 status.py 為準（2026-12-05 為 831）。
 
