@@ -284,6 +284,30 @@ def gap(): return _roll_multi(lambda x: x.o / x.c.shift() - 1)
 def big_up_days(n, th): return _roll(_d().C, lambda s: (s.pct_change() >= th).astype(float).rolling(n).sum())
 
 
+@_reg('價格技術', '近 n 根中收漲（收盤 > 前一根收盤）的根數（連續性）', n=10)
+def up_days(n): return _roll(_d().C, lambda s: (s.diff() > 0).astype(float).rolling(n).sum())
+
+
+@_reg('價格技術', '近 n 根對數收盤的直線度 R²（帶正負號：+1＝完美直線上漲、−1＝直線下跌）', n=20)
+def trend_r2(n):
+    def g(s):
+        y = np.log(s); x = pd.Series(np.arange(len(s), dtype=float), index=s.index); r = y.rolling(n).corr(x)
+        return np.sign(r) * r ** 2
+    return _roll(_d().C, g)
+
+
+@_reg('價格技術', '近 n 根內最深的回檔：收盤 ÷ 前 k 根最高收盤 − 1 的最小值（0＝幾乎沒回檔，−0.08＝最深回 8%）', n=20, k=10)
+def pullback(n, k): return _roll(_d().C, lambda s: (s / s.rolling(k, min_periods=2).max() - 1).rolling(n).min())
+
+
+@_reg('價格技術', '驚喜度：當日漲跌幅 ÷ ATR%（相對自己的波動；2.5＝漲了 2.5 倍日常波動）', n=20)
+def ret_z(n): return f('ret', n=1).a / f('atrp', n=n).a
+
+
+@_reg('價格技術', '布林位置：(收盤 − 均線) ÷ (k × 標準差)；1＝在上軌、0＝在中線、−1＝在下軌', n=20, k=2.0)
+def bb_pos(n, k): return _roll(_d().C, lambda s: (s - s.rolling(n).mean()) / (k * s.rolling(n).std()))
+
+
 @_reg('價格技術', '收盤價（未還原；用來排除低價股）', )
 def price_raw(): d = _d(); return np.where(d.valid, np.asarray(d.P['C'], np.float64), np.nan)
 
@@ -697,9 +721,9 @@ class Exit:
         return '、'.join(parts)
 
 
-def _simulate(t, j, ex, atr, W):
-    """單筆：t 日訊號、j 檔。回傳 (報酬未扣成本, 持有天數, 出場原因, MFE, MAE)。"""
-    d = _d(); s = t + 1; E = d.O[s, j]
+def _simulate(t, j, ex, atr, W, entry='open'):
+    """單筆：t 日訊號、j 檔。entry＝'open'（隔日開盤進）或 'close'（訊號日收盤進）。回傳 (報酬未扣成本, 持有天數, 出場原因, MFE, MAE)。"""
+    d = _d(); s = t + 1; E = d.O[s, j] if entry == 'open' else d.C[t, j]
     if not np.isfinite(E): return None
     end = min(d.T - 1, s + ex.hold)
     o, h, l, c = d.O[s:end + 1, j], d.H[s:end + 1, j], d.L[s:end + 1, j], d.C[s:end + 1, j]
@@ -738,8 +762,8 @@ def _simulate(t, j, ex, atr, W):
 
 
 def events(cond, exit=None, start='2005-01-01', end='2024-11-24', univ=None, cooldown=20, cost=COST, baseline=True,
-           max_per_day=None, rank_by=None, seed=0, title=None):
-    """條件事件：cond 成立的那天收盤後 → 隔天開盤進場，依 exit 出場。
+           max_per_day=None, rank_by=None, seed=0, title=None, entry='open'):
+    """條件事件：cond 成立的那天收盤後 → 隔天開盤進場（entry='close'：當天收盤進場，收漲停者視為買不到而剔除），依 exit 出場。
     cooldown＝同一檔出現事件後 n 天內不再計；max_per_day＋rank_by＝同一天最多取幾檔（依 rank_by 由大到小）；
     baseline＝同一天在股池內隨機挑股票、用同樣出場規則做對照。"""
     d = _d(); ex = exit or Exit(); univ = univ if univ is not None else universe()
@@ -756,15 +780,18 @@ def events(cond, exit=None, start='2005-01-01', end='2024-11-24', univ=None, coo
         js = js[t - last[js] > cooldown]
         if max_per_day and len(js) > max_per_day:
             js = js[np.argsort(-np.nan_to_num(rk[t, js], nan=-np.inf))[:max_per_day]] if rk is not None else rng.choice(js, max_per_day, replace=False)
-        if d.LUL[t + 1, js].any(): js = js[~d.LUL[t + 1, js]]
+        if entry == 'close':
+            lim = 0.065 if d.dates[t] < pd.Timestamp('2015-06-01') else 0.095
+            rt = d.C[t, js] / d.Cff[t - 1, js] - 1; js = js[~(rt >= lim) & np.isfinite(d.C[t, js])]
+        elif d.LUL[t + 1, js].any(): js = js[~d.LUL[t + 1, js]]
         for j in js:
-            r = _simulate(t, j, ex, atr, W)
+            r = _simulate(t, j, ex, atr, W, entry)
             if r is None: continue
             last[j] = t; rows.append((t, j) + r)
         if baseline and len(js):
-            pool = np.nonzero(um[t] & np.isfinite(d.O[t + 1]) & ~d.LUL[t + 1])[0]
+            pool = np.nonzero(um[t] & (np.isfinite(d.C[t]) if entry == 'close' else (np.isfinite(d.O[t + 1]) & ~d.LUL[t + 1])))[0]
             for j in rng.choice(pool, min(len(js), len(pool)), replace=False) if len(pool) else []:
-                r = _simulate(t, j, ex, atr, W)
+                r = _simulate(t, j, ex, atr, W, entry)
                 if r is not None: base.append((t, j) + r)
     cols = ['t', 'j', '報酬', '持有天數', '出場原因', 'MFE', 'MAE']
     T_ = pd.DataFrame(rows, columns=cols); B_ = pd.DataFrame(base, columns=cols)
@@ -788,8 +815,8 @@ def events(cond, exit=None, start='2005-01-01', end='2024-11-24', univ=None, coo
             v = S.loc[k_, c_]
             fmt.loc[k_, c_] = '' if pd.isna(v) else (f'{v:.0f}' if k_ == '筆數' else f'{v:.1f}' if k_ in ('平均持有天數', '賺賠比') else (f'{v:.0%}' if k_ == '勝率' else _pct(v)))
     yrs = (pd.Timestamp(min(pd.Timestamp(end), d.dates[-1])) - pd.Timestamp(start)).days / 365.25
-    print(f'事件：{title}\n出場：{ex!r}；成本來回 {cost:.2%}；每年約 {len(T_) / max(yrs, .1):.0f} 筆' + (f'\n⚠ {flag}' if flag else '')); _show(fmt)
-    md = [f'### 條件事件：{title}\n', f'- 期間 {start}～{end}；{univ.name}；冷卻 {cooldown} 日；出場：{ex!r}；成本來回 {cost:.2%}' + (f'；**⚠ {flag}**' if flag else ''), '\n' + _md(fmt)]
+    print(f'事件：{title}\n進場：{"訊號日收盤（收漲停者剔除）" if entry == "close" else "隔日開盤（隔日漲停鎖死剔除）"}；出場：{ex!r}；成本來回 {cost:.2%}；每年約 {len(T_) / max(yrs, .1):.0f} 筆' + (f'\n⚠ {flag}' if flag else '')); _show(fmt)
+    md = [f'### 條件事件：{title}\n', f'- 期間 {start}～{end}；{univ.name}；冷卻 {cooldown} 日；進場：{"訊號日收盤" if entry == "close" else "隔日開盤"}；出場：{ex!r}；成本來回 {cost:.2%}' + (f'；**⚠ {flag}**' if flag else ''), '\n' + _md(fmt)]
     # 時期 × 奇偶
     rows2 = []
     for nm, a, b in ERAS:
@@ -819,7 +846,7 @@ def events(cond, exit=None, start='2005-01-01', end='2024-11-24', univ=None, coo
         ax[2].scatter(T_['MAE'] * 100, T_['淨報酬'] * 100, s=4, alpha=.3, color='#4C78A8'); ax[2].set_xlabel('持有中最大不利 MAE（%）'); ax[2].set_ylabel('淨報酬（%）')
         ax[2].set_title('MAE vs 結果（看停損該放哪）'); ax[2].axhline(0, color='#555', lw=.8)
         fig.suptitle(title + (f'  ⚠ {flag}' if flag else ''), fontsize=10); fig.tight_layout(); figs.append(fig); plt.show()
-    p = _log('事件', title, dict(cond=title, exit=repr(ex), start=start, end=end, univ=univ.name, cooldown=cooldown, cost=cost, flag=flag,
+    p = _log('事件', title, dict(cond=title, exit=repr(ex), start=start, end=end, univ=univ.name, cooldown=cooldown, cost=cost, flag=flag, entry=entry,
                                 max_per_day=max_per_day, rank_by=None if rank_by is None else rank_by.name), '\n'.join(md), figs)
     print(f'（已存：{p.name}）')
     T_.attrs['baseline'] = B_; return T_
