@@ -8,7 +8,7 @@
 2. 在檔案總管雙擊 `lab\workbench\open_workbench.bat`。
    - 第一次會自動安裝 jupyterlab、matplotlib、tabulate（約 1～3 分鐘）。
    - 若還沒有研究面板（`lab\cache\panel`），會先自動建立（約 1 分鐘）。
-   - 瀏覽器會打開 Jupyter，左邊點 `workbench.ipynb`（通常會自動開啟）。
+   - 瀏覽器會打開 Jupyter，會自動開啟 `my_workbench.ipynb`（你的私人工作本，第一次開時從範本 `workbench.ipynb` 複製；不入庫，輸出不會推到公開 repo。要回到乾淨範本就刪掉它再開）。
 3. 從上往下，每一格選取後按 `Shift + Enter` 執行。
 
 資料位置：沿用 `lab/config.toml` 的 tw-data 標籤（`../tw-data-v1.1.1`）。若 tw-data 放在別處，開之前先在命令提示字元 `set TWDATA=D:\你的\tw-data`，再從同一個視窗執行 `lab\workbench\open_workbench.bat`。

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 提交前檢查（公開 repo 防資料外流）。由 lab/tools/status.py 或 lab/save.sh 以 core.hooksPath 啟用。
 # 擋下：新增或修改的資料類檔案（白名單除外）、任何超過 5MB 的檔案。
-python3 - <<'PY'
+# Windows 的 python3 可能是商店空殼（結束碼 49）→ 改用 python
+PYBIN=python3; "$PYBIN" -c '' 2>/dev/null || PYBIN=python
+"$PYBIN" - <<'PY'
 import subprocess, sys, fnmatch, os
 EXT = ('.csv', '.zip', '.parquet', '.pkl', '.pickle', '.gz', '.feather', '.npy', '.npz', '.h5', '.hdf5',
        '.xlsx', '.xls', '.json', '.db', '.sqlite', '.arrow')

@@ -7,5 +7,7 @@ python -c "import matplotlib, tabulate" 2>nul || python -m pip install --user ma
 if not exist lab\cache\panel\info.json python lab\data\panel.py
 cd /d "%WBDIR%"
 REM run as a module: works even when the pip Scripts folder is not on PATH
-python -m jupyterlab workbench.ipynb
+REM personal copy (git-ignored): outputs stay on this PC, never pushed
+if not exist my_workbench.ipynb copy workbench.ipynb my_workbench.ipynb >nul
+python -m jupyterlab my_workbench.ipynb
 pause
