@@ -1,0 +1,46 @@
+# 研發工作台（Jupyter）
+
+在自己電腦上自由觀察因子與訊號：因子參數可調、期間可調、看分位數報酬曲線、條件事件分布、換出場方式比較。
+
+## 第一次使用
+
+1. 打開命令提示字元，進到 tw-screener 資料夾，執行 `git pull origin research/lab`。
+2. 在檔案總管雙擊 `lab\workbench\open_workbench.bat`。
+   - 第一次會自動安裝 jupyterlab、matplotlib、tabulate（約 1～3 分鐘）。
+   - 若還沒有研究面板（`lab\cache\panel`），會先自動建立（約 1 分鐘）。
+   - 瀏覽器會打開 Jupyter，左邊點 `workbench.ipynb`（通常會自動開啟）。
+3. 從上往下，每一格選取後按 `Shift + Enter` 執行。
+
+資料位置：沿用 `lab/config.toml` 的 tw-data 標籤（`../tw-data-v1.1.1`）。若 tw-data 放在別處，開之前先在命令提示字元 `set TWDATA=D:\你的\tw-data`，再從同一個視窗執行 `lab\workbench\open_workbench.bat`。
+
+記憶體：第一次建立籌碼資料時最多約 5 GB，之後因子都存成硬碟快取（`lab/cache/wb/`），日常約 2 GB。
+
+## 之後每次
+
+雙擊 `open_workbench.bat` → 執行第一格 `wb.init()` → 跳到想用的格子改參數執行。
+
+## 主要功能
+
+| 指令 | 用途 |
+|---|---|
+| `wb.factors()` | 因子清單（價格技術、營收、籌碼、大盤）與參數預設值 |
+| `wb.f('名稱', 參數=值)` | 取得因子；可加減乘除、比較、`&`／`|`／`~` 組合；`.rank()` 每天百分位 |
+| `wb.universe(...)` | 股池（成交額分位、最低價、上市／上櫃、奇偶代碼） |
+| `wb.quantiles(因子, h=..., q=10, ...)` | 分位數報酬曲線：各組平均、中位數、勝率、左右尾率；頂組 − 底組；分時期、分奇偶 |
+| `wb.events(條件, exit=wb.Exit(...), ...)` | 條件事件：隔日開盤進場，依出場規則出場；每筆淨報酬分布、隨機對照、逐年、分奇偶、出場原因、MAE |
+| `wb.Exit(hold, stop, stop_atr, take, trail, trail_atr, when, fill)` | 出場規則（任一成立就出場） |
+| `wb.ic(...)`、`wb.corr(...)`、`wb.coverage(...)`、`wb.snapshot(...)` | 排序相關（IC）、因子間相關、資料覆蓋年份、某日名單 |
+| `wb.history()` | 所有查詢紀錄（含是否用到保留集） |
+| `wb.for_claude(n=3)` | 最近 n 次結果合成一份，複製到剪貼簿，貼給 Claude |
+
+## 和 Claude 一起看結果
+
+- **貼上**：執行 `wb.for_claude()`，到對話裡按貼上。圖片在 `lab\workbench\runs\<那次的資料夾>\圖1.png`，可以直接拖進對話。
+- **讓 Claude 直接讀**：在 Claude 桌面程式開對話，從 ＋ 選單「加入資料夾」選 tw-screener。之後 Claude 可以直接讀 `lab/workbench/runs/`，也能自己執行 `wb` 的分析。
+
+## 規則提醒
+
+- 口徑：t 日收盤後的資料 → t+1 開盤進場；隔日漲停鎖死剔除；還原價；興櫃日不算；營收 10 日後才用上個月；集保資料在資料日後第 2 個交易日才用；成本來回 0.77%。
+- 每次分析都存在 `lab/workbench/runs/`（已列入 .gitignore，不會上傳）。期間用到 2024-11-25 以後會標「⚠ 用到保留集」，2026-11-14 以後標「前瞻保留集」。
+- 工作台裡的查詢都是**未登記的觀察**：看到有趣的現象，記下來，再登記成 M 系列正式測試，才算數。
+- `tld` 是近似版 T_ld（ATR 下限用收盤 × 0.5%），和定版策略用的正式 T_ld 可能略有差異。
