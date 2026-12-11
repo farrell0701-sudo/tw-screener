@@ -92,7 +92,7 @@ def main():
     fig, ax = plt.subplots(1, 2, figsize=(14, 5.6), sharey=True, gridspec_kw=dict(wspace=0.05))
     for k_, (a, (pn, _, _)) in enumerate(zip(ax, PER)):
         M = np.array([[out[(h, gn, pn)]['ic'] for h in HS] for gn in gnames]); im = a.imshow(M, cmap=cmap, vmin=-0.08, vmax=0.08, aspect='auto')
-        a.set_xticks(range(len(HS)), [f'{h} 日' for h in HS]); a.set_yticks(range(len(gnames)), gnames if k_ == 0 else [''] * len(gnames)); a.tick_params(left=False); a.set_title(f'{pn}：延續度 IC（藍＝趨勢、橘＝轉折）')
+        a.set_xticks(range(len(HS)), [f'{h} 日' for h in HS]); a.set_yticks(range(len(gnames)), gnames); a.tick_params(left=False, labelleft=(k_ == 0)); a.set_title(f'{pn}：延續度 IC（藍＝趨勢、橘＝轉折）')
         for i in range(M.shape[0]):
             for j in range(M.shape[1]): a.text(j, i, f'{M[i, j]:+.3f}', ha='center', va='center', fontsize=7.5, color=INK)
         a.spines[:].set_visible(False)
