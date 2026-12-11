@@ -22,6 +22,7 @@ AB = [0, 1.80, 2.50, 3.24, 4.26, 99]; AL = [f'V{i}' for i in range(1, 6)]     # 
 D['價差帶'] = pd.cut(D.sp, SB, labels=SL); D['波動'] = pd.cut(D.atr, AB, labels=AL)
 STAIR = [('10～20', 'V1'), ('10～20', 'V2'), ('20～30', 'V2'), ('30～50', 'V2'), ('30～50', 'V3')]; DOTS = [('5～10', 'V1'), ('30～50', 'V4')]
 key = list(zip(D.價差帶.astype(str), D.波動.astype(str)))
+D_dump = None
 D['組'] = ['階梯' if k in STAIR else ('降權點' if k in DOTS else '其他') for k in key]
 n = D.pivot_table(index='價差帶', columns='波動', values='x10', aggfunc='size', observed=True)
 L_ = ['# 價差％ × 波動％：10／20／60 日超額效率（奇數、股池全部、每月第一個交易日 2005-01～2024-08；效率＝平均超額 ÷ 持有天數，bp／日）\n']
@@ -68,3 +69,5 @@ G.loc['階梯＋降權點'] = agg(D[D.組 != '其他'])
 L_.append('\n## 階梯／降權點／其他\n' + G.T.to_markdown(floatfmt='.4f'))
 txt = '\n'.join(L_); print('\n'.join(L_[-1:])); open('out_tld6/結果_效率.md', 'w').write(txt)
 for h in HS: print(h, '效率最高 5 格（n ≥ 150）：', ', '.join(f'{i}/{c} {v:+.1f}' for (i, c), v in (D.pivot_table(index='價差帶', columns='波動', values=f'x{h}', aggfunc='mean', observed=True) / h * 1e4).where(n >= 150).stack().sort_values(ascending=False).head(5).items()))
+
+D.to_pickle('/home/claude/tw-screener/lab/cache/spread_vol_eff.pkl')
