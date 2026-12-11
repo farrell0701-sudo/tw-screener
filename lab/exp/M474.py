@@ -31,7 +31,8 @@ def main():
     rows = []
     for h in HS:
         past = np.asarray(wb.f('ret', n=h).a, np.float64); fut = wb._fwd(h)
-        for t in range(t0, tE - h - 1, h):
+        ts = range(t0, tE - h - 1, h) if h < 20 else [t for t in wb._sample_idx('2005-01-01', END, 'M') if t < tE - h - 1]   # 修正版：20 日以上每月取樣（重疊）
+        for t in ts:
             f = fut[t]; base = um[t] & np.isfinite(past[t]) & np.isfinite(f)
             if base.sum() < 100: continue
             ex = f - np.nanmean(f[base])
@@ -45,7 +46,7 @@ def main():
     def agg(S, col):
         s = S.groupby(S.t.dt.to_period('M'))[col].mean()
         if len(s) < 12: return np.nan, np.nan
-        return nw(s)
+        h = int(S.h.iloc[0]); return nw(s, lag=max(3, int(np.ceil(h / 21)) + 1))   # 修正版：重疊持有期加長 NW 落後期
     out = {}
     for (h, gn), S in R.groupby(['h', 'g']):
         for pn, a, b in PER:
