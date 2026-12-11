@@ -17,7 +17,7 @@ plt.rcParams.update({'font.sans-serif': ['Noto Sans CJK TC', 'Noto Sans CJK JP',
 
 def main():
     with contextlib.redirect_stdout(io.StringIO()): wb.init()
-    d = wb._d(); T, N = d.T, d.N; U = wb.universe(min_amt_q=0.2); um = wb._mask(U)
+    d = wb._d(); T, N = d.T, d.N; U = wb.universe(min_amt_q=0.2, parity='all'); um = wb._mask(U)
     steady = np.asarray(((wb.f('trend_r2', n=20).shift(1) >= 0.8) & (wb.f('up_days', n=10).shift(1) >= 6)
                          & (wb.f('pullback', n=20, k=10).shift(1) >= -0.06)).a, bool)
     sur = np.asarray(((wb.f('ret_z', n=20) >= 2.5) & (wb.f('vol_ratio', short=1, long=20) >= 2)).a, bool)

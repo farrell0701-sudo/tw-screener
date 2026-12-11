@@ -3,7 +3,7 @@ import sys, io, contextlib; sys.path.insert(0, '..')
 import numpy as np, pandas as pd, wb
 wb.plt = None
 with contextlib.redirect_stdout(io.StringIO()): wb.init()
-d = wb._d(); T, N = d.T, d.N; U = wb.universe(min_amt_q=0.2); um = wb._mask(U)
+d = wb._d(); T, N = d.T, d.N; U = wb.universe(min_amt_q=0.2, parity='all'); um = wb._mask(U)
 g = lambda *a, **k: np.asarray(wb.f(*a, **k).a, np.float64)
 r2, up, pb = g('trend_r2', n=20), g('up_days', n=10), g('pullback', n=20, k=10)
 st = np.zeros((T, N), bool); st[1:] = (r2[:-1] >= 0.8) & (up[:-1] >= 6) & (pb[:-1] >= -0.06)

@@ -530,19 +530,23 @@ def mkt_breadth(n):
 
 
 # ═══════════════════════════ 股池 ═══════════════════════════
-def universe(min_amt_q=0.2, min_price=0, market='all', parity=None, amt_n=20, exclude=None):
+def universe(min_amt_q=0.2, min_price=0, market='all', parity=1, amt_n=20, exclude=None):
     """股池（每天）：20 日平均成交金額 ≥ 全市場 min_amt_q 分位；min_price 未還原價下限；market＝all／twse／tpex；
-    parity＝1 只要奇數代碼（探索集）、0 只要偶數代碼（確認集）、None 全部；exclude＝要排除的代碼清單。"""
+    parity＝1 只要奇數代碼（探索集，**預設**）、0 只要偶數代碼（確認集）、'all' 全部；exclude＝要排除的代碼清單。
+    觀察期（2026-12-11 起）只用奇數代碼；用到偶數會印出警告並在紀錄標記。"""
+    if parity is None: parity = 'all'
+    if parity in (0, 'all'):
+        print('⚠⚠ 這個股池含偶數代碼（確認集）。觀察期請只用奇數（parity=1）；本次查詢會在紀錄中標記「用到確認集」。')
     d = _d(); m = d.valid.copy()
     if min_amt_q:
         a = f('amt', n=amt_n).a; r = pd.DataFrame(np.where(d.valid, a, np.nan)).rank(axis=1, pct=True).to_numpy()
         m &= r >= min_amt_q
     if min_price: m &= f('price_raw').a >= min_price
     if market != 'all': m &= (d.mkt == market)[None, :]
-    if parity is not None: m &= (d.parity == parity)[None, :]
+    if parity in (0, 1): m &= (d.parity == parity)[None, :]
     if exclude: m &= ~np.isin(d.sid, [str(x) for x in exclude])[None, :]
     nm = f'股池(成交額≥{min_amt_q:.0%}分位' + (f',價≥{min_price}' if min_price else '') + (f',{market}' if market != 'all' else '') + \
-         ({1: ',奇數', 0: ',偶數'}.get(parity, '')) + ')'
+         ({1: ',奇數', 0: ',偶數⚠確認集', 'all': ',全部代碼⚠含確認集'}.get(parity, '')) + ')'
     return Factor(m, nm)
 
 
@@ -579,11 +583,12 @@ def _sample_idx(start, end, sample):
 _LAST = []
 
 
-def _flag(start, end):
-    e = min(pd.Timestamp(end), _d().dates[-1]); s = pd.Timestamp(start)
-    if e >= FORWARD: return '用到前瞻保留集（2026-11-14 起）'
-    if e >= HOLDOUT: return '用到保留集（2024-11-25 起）'
-    return ''
+def _flag(start, end, univ=None):
+    e = min(pd.Timestamp(end), _d().dates[-1]); s = pd.Timestamp(start); out = []
+    if e >= FORWARD: out.append('用到前瞻保留集（2026-11-14 起）')
+    elif e >= HOLDOUT: out.append('用到保留集（2024-11-25 起）')
+    if univ is not None and '確認集' in getattr(univ, 'name', ''): out.append('用到確認集（偶數代碼）')
+    return '；'.join(out)
 
 
 def _log(kind, title, params, md, figs):
@@ -651,7 +656,7 @@ def quantiles(F, h=(5, 20, 60), q=10, start='2005-01-01', end='2024-11-24', univ
     if not recs: print('沒有樣本：期間或股池太小'); return None
     R = pd.concat(recs, ignore_index=True); R['date'] = d.dates[R.t.to_numpy()]; R['par'] = d.parity[R.j.to_numpy()]
     lab = {None: '原始報酬', 'universe': '超額（減股池平均）', 'market': '超額（減加權報酬指數）'}[excess]
-    title = title or F.name; flag = _flag(start, end)
+    title = title or F.name; flag = _flag(start, end, univ)
     md = [f'### 分位數報酬曲線：{title}\n', f'- 期間 {start}～{end}（{sample} 取樣，{R.t.nunique()} 個取樣日）；{univ.name}；{lab}；組 0＝因子最小、組 {q - 1}＝最大。'
           + (f' **⚠ {flag}**' if flag else '')]
     figs = []
@@ -800,7 +805,7 @@ def events(cond, exit=None, start='2005-01-01', end='2024-11-24', univ=None, coo
         if X.empty: continue
         X['淨報酬'] = X['報酬'] - cost; X['日期'] = d.dates[X.t.to_numpy()]; X['代碼'] = d.sid[X.j.to_numpy()]
         X['名稱'] = d.name[X.j.to_numpy()]; X['奇偶'] = np.where(d.parity[X.j.to_numpy()] == 1, '奇', '偶'); X['年'] = X['日期'].dt.year
-    title = title or (cond.name if isinstance(cond, Factor) else '事件'); flag = _flag(start, end)
+    title = title or (cond.name if isinstance(cond, Factor) else '事件'); flag = _flag(start, end, univ)
 
     def stats(X):
         if X.empty: return {}
@@ -861,7 +866,7 @@ def ic(F, h=20, start='2005-01-01', end='2024-11-24', univ=None, sample='M', tit
         if m.sum() > 30: out[d.dates[t]] = pd.Series(x[m].astype(float)).corr(pd.Series(r[t, m]), method='spearman')
     s = pd.Series(out); tt = s.mean() / (s.std() / np.sqrt(len(s)))
     yr = s.groupby(s.index.year).mean()
-    title = title or F.name; flag = _flag(start, end)
+    title = title or F.name; flag = _flag(start, end, univ)
     print(f'{title}：IC 平均 {s.mean():+.3f}（t {tt:.1f}，{len(s)} 期；IC 為正＝因子大的之後漲較多）' + (f'  ⚠ {flag}' if flag else ''))
     md = f'### IC：{title}\n\n平均 {s.mean():+.3f}（t {tt:.1f}，{len(s)} 期，之後 {h} 日）\n\n逐年：' + '、'.join(f'{y} {v:+.3f}' for y, v in yr.items())
     figs = []
@@ -908,3 +913,21 @@ def history():
     lf = RUNS / 'log.csv'
     if not lf.exists(): print('還沒有紀錄'); return None
     df = pd.read_csv(lf, encoding='utf-8-sig'); _show(df.tail(50)); return df
+
+
+def observe(問題, 判斷, 數字='', 定義='', 試了幾種=1, 角度='', 資料='奇數 2005～2024-11', 來源=None):
+    """新增一筆觀察到 lab/OBSERVATIONS.md（觀察期規則見該檔）。判斷：'值得測'、'雜訊'、'待重看'。
+    來源沒給就用最近一次工作台查詢的資料夾。例：
+    wb.observe('勻速股第一次回檔有超額嗎', '待重看', 數字='+2.98%（t 4.0）', 定義='…', 試了幾種=4, 角度='M-473')"""
+    import re as _re, datetime as _dt
+    fp = LAB / 'OBSERVATIONS.md'; txt = fp.read_text(encoding='utf-8')
+    n = max([int(x) for x in _re.findall(r'^## O-(\d+)', txt, _re.M)] + [0]) + 1
+    if 來源 is None:
+        runs = sorted((LAB / 'workbench' / 'runs').glob('2*')) if (LAB / 'workbench' / 'runs').exists() else []
+        來源 = runs[-1].name if runs else ''
+    if 判斷 not in ('值得測', '雜訊', '待重看'): print('提醒：判斷建議用「值得測／雜訊／待重看」')
+    ent = (f"\n## O-{n:03d}（{_dt.date.today()}）：{問題}\n- 定義：{定義}\n- 資料：{資料}\n- 試了幾種：{試了幾種}\n"
+           f"- 數字：{數字}\n- 判斷：{判斷}\n- 角度：{角度}\n- 來源：{來源}\n")
+    fp.write_text(txt.rstrip('\n') + '\n' + ent, encoding='utf-8')
+    print(f'已新增 O-{n:03d} 到 lab/OBSERVATIONS.md（記得 git 提交：lab\\save.sh 或請 Claude 提交）')
+    return f'O-{n:03d}'

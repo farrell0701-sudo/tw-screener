@@ -45,6 +45,20 @@
 
 結構要看「前一天以前」，記得加 `.shift(1)`，例如 `wb.f('trend_r2', n=20).shift(1) >= 0.8`。
 
+## 觀察期（2026-12-11 起）
+
+- **股池預設只用奇數代碼**（`wb.universe()` 的 `parity=1`）。要看全部代碼要寫 `parity='all'`，會跳出警告，紀錄裡也會標「用到確認集」。
+- 看到值得記的（或確定沒東西的），用 `wb.observe(...)` 記一筆到 `lab/OBSERVATIONS.md`：
+
+```python
+wb.observe('強勢股第一次回檔有超額嗎', '待重看',            # 判斷：值得測／雜訊／待重看
+           數字='+1.48%（t 4.7）', 定義='前一日距高≤5%、當日落入 5%～15%',
+           試了幾種=4, 角度='M-473')                          # 來源自動填最近一次查詢
+```
+
+- 記完要提交：請 Claude 幫你提交，或在命令提示字元執行 `git add lab/OBSERVATIONS.md` 再 `git commit -m "觀察 O-xxx"`、`git push`。
+- 查以前的觀察與實驗：`python lab/tools/rq.py --series O`、`python lab/tools/rq.py 關鍵字`。
+
 ## 和 Claude 一起看結果
 
 - **貼上**：執行 `wb.for_claude()`，到對話裡按貼上。圖片在 `lab\workbench\runs\<那次的資料夾>\圖1.png`，可以直接拖進對話。

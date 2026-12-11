@@ -5,6 +5,7 @@
 #   python lab/tools/rq.py 轉折 反彈 --all       多個關鍵字＝全部都要出現；--all 列出全部（預設最多 40 筆）
 #   python lab/tools/rq.py --id M-474            看一筆登記的全文
 #   python lab/tools/rq.py --related M-462       哪些登記提到 M-462
+#   python lab/tools/rq.py --series O          觀察紀錄（lab/OBSERVATIONS.md，觀察期）
 #   python lab/tools/rq.py --dirs                各研究方向：筆數、最後一筆、最後結論
 #   python lab/tools/rq.py 營收 --verdict 結案    只看某種結論（通過／結案／未定）
 #   python lab/tools/rq.py 營收 --series L --since 2026-12-01
@@ -19,9 +20,9 @@ from pathlib import Path
 import pandas as pd
 
 LAB = Path(__file__).resolve().parents[1]
-REG = [LAB / 'registry' / 'registry_M.md', LAB / 'registry' / 'registry_L.md']
+REG = [LAB / 'registry' / 'registry_M.md', LAB / 'registry' / 'registry_L.md', LAB / 'OBSERVATIONS.md']
 IDX = LAB / 'cache' / 'registry_index.pkl'
-HEAD = re.compile(r'^## (?P<id>[ML]-\d+[A-Z]?)(?P<rest>.*)$')
+HEAD = re.compile(r'^## (?P<id>[MLO]-\d+[A-Z]?)(?P<rest>.*)$')
 NEG = ('不通過', '否決', '不成立', '不提名', '未提名', '提名：無', '結案', '無明確效果', '不採用', '失敗', '都不', '皆不', '無一')
 POS = ('通過', '提名', '成立', '採用')
 RES = re.compile(r'^\s*-\s*\**\s*([ML]-\d+[A-Z]?\s*)?(修正版|保留集驗收|驗收|複核)?\s*結果')
@@ -60,7 +61,12 @@ def build():
             head = cur['rest']; d = re.search(r'(20\d\d-\d\d-\d\d)', head)
             title = head_title(head)
             dr = re.search(r'[新小]方向「([^」]+)」', head + '\n' + body)
-            rid = cur['id']; refs = sorted(set(re.findall(r'[ML]-\d{3}[A-Z]?', body + head)) - {rid})
+            rid = cur['id']; refs = sorted(set(re.findall(r'[MLO]-\d{3}[A-Z]?', body + head)) - {rid})
+            if rid.startswith('O-'):
+                jd = re.search(r'- 判斷：\s*(值得測|雜訊|待重看)', body); v = jd.group(1) if jd else '未定'
+                rows.append(dict(id=rid, series='O', num=int(rid[2:]), date=d.group(1) if d else '', title=title[:200], direction='觀察', verdict=v,
+                                 result=(re.search(r'- 數字：(.*)', body).group(1) if re.search(r'- 數字：(.*)', body) else '')[:400], has_results=False,
+                                 refs=' '.join(refs), file=p.name, line=cur['ln'], text=head + '\n' + body)); return
             rows.append(dict(id=rid, series=rid[0], num=int(re.sub(r'\D', '', rid[2:])), date=d.group(1) if d else '', title=title[:200],
                              direction=dr.group(1) if dr else '', verdict=verdict(res[-1] if res else '', head), result=(res[-1].strip(' -*') if res else '')[:400],
                              has_results=(LAB / 'results' / rid.replace('-', '')).exists(), refs=' '.join(refs), file=p.name, line=cur['ln'], text=head + '\n' + body))
