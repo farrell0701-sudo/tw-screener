@@ -54,6 +54,7 @@ E['cat'] = np.select([E.depth < 0.03, flag, ultra, E.depth < 0.15], ['0 連續�
 for h in (20, 60):
     r = wb._fwd(h); rnd = np.nanmean(np.where(um, r, np.nan), axis=1)
     E[f'r{h}'] = r[E.t, E.j] - 0.0077; E[f'x{h}'] = E[f'r{h}'] + 0.0077 - rnd[E.t]
+E.assign(date=d.dates[E.t], sid=d.sid[E.j]).to_pickle('/home/claude/tw-screener/lab/cache/pullback_events_all.pkl')
 E = E.dropna(subset=['r60']); E['date'] = d.dates[E.t]
 def summ(g):
     mon = g.groupby(g.date.dt.to_period('M')).x60.mean(); t = mon.mean() / (mon.std() / np.sqrt(len(mon)))
