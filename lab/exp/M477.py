@@ -37,7 +37,7 @@ def main():
             else: g = 'A2'
             rows.append((t, j, d.parity[j], g, (SI[t, j], AI[t, j]) in STAIR, r20[t, j], f60[t, j] - b60[t], f60[t, j] - .0077))
     D = pd.DataFrame(rows, columns=['t', 'j', 'par', 'g', 'stair', 'r20', 'x60', 'r60']); D['date'] = d.dates[D.t]; D['yr'] = D.date.dt.year
-    D['期'] = np.where(D.yr < 2016, '2005–15', '2016–24'); D['lt'] = (D.r60 <= -.2).astype(float)
+    D['期'] = np.where(D.yr < 2016, '2005–15', '2016–24'); D['ltail'] = (D.r60 <= -.2).astype(float)
     q = D.r20.quantile([1 / 3, 2 / 3]).to_list(); D['速度'] = pd.cut(D.r20, [-9] + q + [9], labels=['慢', '中', '快'])
     rng = np.random.default_rng(1)
 
@@ -49,13 +49,13 @@ def main():
         return np.quantile(bs, .025), np.quantile(bs, .975)
 
     def tab(S):
-        return S.groupby('g').apply(lambda x: pd.Series({'筆數': len(x), '60日超額': x.x60.mean(), '60日淨勝率': (x.r60 > 0).mean(), '左尾≤−20%': x.lt.mean(),
+        return S.groupby('g').apply(lambda x: pd.Series({'筆數': len(x), '60日超額': x.x60.mean(), '60日淨勝率': (x.r60 > 0).mean(), '左尾≤−20%': x.ltail.mean(),
                                                           '右尾≥+30%': (x.r60 >= .3).mean(), '2005–15': x[x.期 == '2005–15'].x60.mean(), '2016–24': x[x.期 == '2016–24'].x60.mean()})).reindex(['A', 'C', 'A2'])
     E_, O_ = D[D.par == 0], D[D.par == 1]
     res = {}
     for nm, S in (('偶數', E_), ('奇數', O_)):
         r = dict(全體=diff(S), 區間=boot(S), 後期=diff(S[S.期 == '2016–24']), 前期=diff(S[S.期 == '2005–15']),
-                 左尾A=S[S.g == 'A'].lt.mean(), 左尾C=S[S.g == 'C'].lt.mean(), 速度={v: diff(S[S.速度 == v]) for v in ['慢', '中', '快']},
+                 左尾A=S[S.g == 'A'].ltail.mean(), 左尾C=S[S.g == 'C'].ltail.mean(), 速度={v: diff(S[S.速度 == v]) for v in ['慢', '中', '快']},
                  階梯外=diff(S[~S.stair]), 階梯外區間=boot(S[~S.stair]), 階梯內=diff(S[S.stair]), A2=diff(S, 'A2'), A2區間=boot(S, 'A2'))
         res[nm] = r
     e = res['偶數']
