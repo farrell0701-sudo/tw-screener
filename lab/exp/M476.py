@@ -29,7 +29,7 @@ def main():
                          *[F[h][t, j] - Bm[h][t] for h in (10, 20, 60)], F[60][t, j] - 0.0077))
     D = pd.DataFrame(rows, columns=['t', 'j', 'par', 'p', 'w', 'tld', 'x10', 'x20', 'x60', 'r60']); D['date'] = d.dates[D.t]
     D['組'] = ['階梯' if (p, w) in STAIR else ('降權點' if (p, w) in DOTS else '其他') for p, w in zip(D.p, D.w)]
-    D['lt'] = (D.r60 <= -0.2).astype(float); D['win'] = (D.r60 > 0).astype(float)
+    D['ltail'] = (D.r60 <= -0.2).astype(float); D['win'] = (D.r60 > 0).astype(float)
     ev, od = D[D.par == 0], D[D.par == 1]
     def heat(S, col): return S.pivot_table(index='p', columns='w', values=col, aggfunc='mean').reindex(index=range(8), columns=range(5))
     nE = ev.pivot_table(index='p', columns='w', values='x60', aggfunc='size').reindex(index=range(8), columns=range(5)); nO = od.pivot_table(index='p', columns='w', values='x60', aggfunc='size').reindex(index=range(8), columns=range(5))
@@ -37,15 +37,15 @@ def main():
     c1 = pd.Series(hE.to_numpy()[m.to_numpy()]).corr(pd.Series(hO.to_numpy()[m.to_numpy()]), method='spearman')
     def grp(S):
         return S.groupby('組').apply(lambda g: pd.Series({'筆數': len(g), '10日超額': g.x10.mean(), '20日超額': g.x20.mean(), '60日超額': g.x60.mean(),
-            '效率10 bp': g.x10.mean() / 10 * 1e4, '效率20 bp': g.x20.mean() / 20 * 1e4, '效率60 bp': g.x60.mean() / 60 * 1e4, '60日淨勝率': g.win.mean(), '60日跌>20%': g.lt.mean(),
+            '效率10 bp': g.x10.mean() / 10 * 1e4, '效率20 bp': g.x20.mean() / 20 * 1e4, '效率60 bp': g.x60.mean() / 60 * 1e4, '60日淨勝率': g.win.mean(), '60日跌>20%': g.ltail.mean(),
             '2005–15 60日': g[g.date <= '2015-12-31'].x60.mean(), '2016–24 60日': g[g.date >= '2016-01-01'].x60.mean()})).reindex(['階梯', '降權點', '其他'])
     GE, GO = grp(ev), grp(od)
     c2 = GE.loc['階梯', '60日超額'] >= 0.015 and GE.loc['階梯', '60日超額'] - GE.loc['其他', '60日超額'] >= 0.015
     c3 = GE.loc['階梯', '60日跌>20%'] <= 0.5 * GE.loc['其他', '60日跌>20%']
     c4 = all(GE.loc['階梯', k] > 0 and GE.loc['階梯', k] > GE.loc['其他', k] for k in ('2005–15 60日', '2016–24 60日'))
-    ltw = ev.groupby('w').lt.mean().reindex(range(5)).to_numpy(); dif = np.diff(ltw); c5 = (dif < 0).sum() == 0 or ((dif < 0).sum() == 1 and dif.min() >= -0.005)
+    ltw = ev.groupby('w').ltail.mean().reindex(range(5)).to_numpy(); dif = np.diff(ltw); c5 = (dif < 0).sum() == 0 or ((dif < 0).sum() == 1 and dif.min() >= -0.005)
     ok = bool(c1 >= 0.5 and c2 and c3 and c4 and c5)
-    tl8 = pd.DataFrame({nm: {'筆數': (S.tld >= 8).sum(), '60日超額': S[S.tld >= 8].x60.mean(), '60日淨勝率': S[S.tld >= 8].win.mean(), '60日跌>20%': S[S.tld >= 8].lt.mean()} for nm, S in (('偶數', ev), ('奇數', od))}).T
+    tl8 = pd.DataFrame({nm: {'筆數': (S.tld >= 8).sum(), '60日超額': S[S.tld >= 8].x60.mean(), '60日淨勝率': S[S.tld >= 8].win.mean(), '60日跌>20%': S[S.tld >= 8].ltail.mean()} for nm, S in (('偶數', ev), ('奇數', od))}).T
     L = [f'# M-476：價差％ × ATR％ 二維格在偶數代碼是否重現（每月第一個交易日 2005-01～2024-08；超額減全股池同窗平均）\n',
          f'**結論：{"重現（五項判準皆過）" if ok else "未完全重現"}**\n',
          '| 判準 | 值 | 門檻 | 結果 |', '|---|---|---|---|',
@@ -64,7 +64,7 @@ def main():
     cm = LinearSegmentedColormap.from_list('div', ['#f47230', '#f3f3f3', '#257de0']); cm.set_bad('#ffffff')
     fig, ax = plt.subplots(2, 3, figsize=(15, 9.5))
     for r_, (nm, S, nn) in enumerate((('偶數（確認）', ev, nE), ('奇數（探索）', od, nO))):
-        for c_, (col, ttl, nrm, fm) in enumerate((('x60', '60 日超額（%）', TwoSlopeNorm(0, -6, 6), '{:+.1f}'), ('lt', '60 日跌 > 20%（%）', None, '{:.0f}'), ('win', '60 日淨勝率 − 50（點）', TwoSlopeNorm(0, -12, 12), '{:.0f}'))):
+        for c_, (col, ttl, nrm, fm) in enumerate((('x60', '60 日超額（%）', TwoSlopeNorm(0, -6, 6), '{:+.1f}'), ('ltail', '60 日跌 > 20%（%）', None, '{:.0f}'), ('win', '60 日淨勝率 − 50（點）', TwoSlopeNorm(0, -12, 12), '{:.0f}'))):
             M = heat(S, col).to_numpy() * 100; Mc = M - (50 if col == 'win' else 0); small = nn.to_numpy() < 150
             cmap = (cm if nrm is not None else plt.get_cmap('Oranges')).copy(); cmap.set_bad('#ffffff')
             a = ax[r_, c_]; a.imshow(np.ma.masked_where(small | ~np.isfinite(Mc), Mc), cmap=cmap, norm=nrm, origin='upper', aspect='auto')
