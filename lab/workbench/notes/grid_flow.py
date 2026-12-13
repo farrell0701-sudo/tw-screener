@@ -1,6 +1,6 @@
 # 觀察（觀察期，奇數代碼，每 5 個交易日 2005-01～2024-08）：價差 8 段 × 波動 5 段座標系的移動
 # 兩種座標：A 固定切點；B 每日全市場排名（價差八等分、波動五等分）
-# 三種流向：真實、打亂對照（每檔日報酬隨機排列重建價格）、零報酬推演（假設未來 5 日價格不動的機械漂移）
+# 三種流向：真實、打亂對照（每檔日報酬隨機排列重建價格）、零報酬推演（假設未來 {STEP} 日價格不動的機械漂移）
 # 波動統一用收盤口徑：20 日平均 |日報酬|（真實與對照同一算法）
 import sys, io, contextlib; sys.path.insert(0, '..')
 import numpy as np, pandas as pd, wb
@@ -9,7 +9,7 @@ wb.plt = None
 with contextlib.redirect_stdout(io.StringIO()): wb.init()
 d = wb._d(); T, N = d.T, d.N
 um = wb._mask(wb.universe(min_amt_q=0.2)); odd = d.parity == 1; C = d.C
-STEP = 5; a12, a200 = 2 / 13, 2 / 201
+STEP = int(sys.argv[1]) if len(sys.argv) > 1 else 5; SUF = '' if STEP == 5 else f'_{STEP}日'; a12, a200 = 2 / 13, 2 / 201
 def build(Cx):
     df = pd.DataFrame(Cx); cnt = df.expanding().count().to_numpy()
     e12 = df.ewm(span=12, adjust=False).mean().to_numpy(); e200 = df.ewm(span=200, adjust=False).mean().to_numpy()
@@ -31,8 +31,8 @@ for j in np.nonzero(odd)[0]:
     ii = np.nonzero(ok)[0]; r = R1[ii[1:], j]; r = np.where(np.isfinite(r), r, 0); rng.shuffle(r)
     Cs[ii, j] = C[ii[0], j] * np.r_[1, np.cumprod(1 + r)]
 spS, volS, _, _ = build(Cs)
-idx = np.array(wb._sample_idx('2005-01-01', '2024-08-31', 'D'))[::STEP] if hasattr(wb, '_sample_idx') else None
-idx = idx[(idx >= 10) & (idx < T - 61)]
+idx = np.array(wb._sample_idx('2005-01-01', '2024-08-31', 'D'))[::STEP]
+idx = idx[(idx >= STEP + 5) & (idx < T - 61 - STEP)]
 m0 = um[idx] & odd[None, :] & np.isfinite(sp[idx]) & np.isfinite(vol[idx])
 SPC = [-10, 0, 5, 10, 20, 30, 50]; VC = np.nanquantile(vol[idx][m0], [.2, .4, .6, .8]); print('波動固定切點（20 日平均 |日報酬| %）：', np.round(VC, 2))
 def binsA(s, v): return np.digitize(s, SPC), np.digitize(v, VC)
@@ -94,7 +94,7 @@ agg = lambda g: pd.Series({'筆數': len(g), '20日淨': g.r20.mean(), '60日淨
                            '2005–15 60日': g[g.date <= '2015-12-31'].r60.mean(), '2016–24 60日': g[g.date >= '2016-01-01'].r60.mean()})
 S = EA[EA.階梯].copy(); S['來路'] = [DIR[(a, b)] for a, b in zip(S.來p, S.來w)]
 L_ = [f'# 價差 × 波動 座標系的移動（奇數、每 {STEP} 日取樣 2005-01～2024-08；波動＝20 日平均 |日報酬|，固定切點 ' + '、'.join(f'{v:.2f}%' for v in VC) + '）\n',
-      '## 階梯（A 固定切點）依來路（前 5 日從哪個方向進到現在這格）\n' + S.groupby('來路').apply(agg).sort_values('筆數', ascending=False).to_markdown(floatfmt='.3f'),
+      f'## 階梯（A 固定切點）依來路（前 {STEP} 日從哪個方向進到現在這格）\n' + S.groupby('來路').apply(agg).sort_values('筆數', ascending=False).to_markdown(floatfmt='.3f'),
       '\n## 非階梯（價差 10～50%）依來路（對照）\n' + EA[~EA.階梯 & EA.p.between(4, 6)].assign(來路=lambda x: [DIR[(a, b)] for a, b in zip(x.來p, x.來w)]).groupby('來路').apply(agg).sort_values('筆數', ascending=False)[['筆數', '60日淨', '60日淨勝率', '60日跌>20%', '60日內最高漲幅中位']].to_markdown(floatfmt='.3f')]
 # 記憶：前一步方向 vs 下一步方向（A，全部格子）——比較「同一格」條件下
 EA['來'] = list(zip(EA.來p, EA.來w)); EA['去'] = list(zip(EA.去p, EA.去w))
@@ -109,8 +109,8 @@ L_.append('\n## 記憶檢查（A）：前一步方向 → 下一步同方向的�
 # B 座標下的 60 日淨報酬地圖
 hb = EB.pivot_table(index='p', columns='w', values='r60', aggfunc='mean'); hbn = EB.pivot_table(index='p', columns='w', values='r60', aggfunc='size')
 L_.append('\n## B（每日排名）座標：60 日淨報酬（列＝價差八分位 0 最低，欄＝波動五分位 0 最低）\n' + hb.to_markdown(floatfmt='.3f') + '\n\n筆數\n' + hbn.to_markdown())
-txt = '\n'.join(L_); print(txt); open('out_tld6/結果_座標移動.md', 'w').write(txt)
-pd.to_pickle({'res': res, 'EA': EA, 'EB': EB, 'VC': VC}, '/home/claude/tw-screener/lab/cache/grid_flow.pkl')
+txt = '\n'.join(L_); print(txt); open(f'out_tld6/結果_座標移動{SUF}.md', 'w').write(txt)
+pd.to_pickle({'res': res, 'EA': EA, 'EB': EB, 'VC': VC}, f'/home/claude/tw-screener/lab/cache/grid_flow{SUF}.pkl')
 # 圖 1：流向圖 2×3
 BLUE, ORANGE, GRAY, INK, INK2 = '#257de0', '#f47230', '#9c9c9c', '#222222', '#666666'
 plt.rcParams.update({'font.sans-serif': ['Noto Sans CJK TC', 'DejaVu Sans'], 'axes.unicode_minus': False, 'font.size': 8.5, 'axes.titlesize': 10})
@@ -126,9 +126,9 @@ for r_, ver in enumerate(['A', 'B']):
         a.grid(color='#eeeeee', lw=.6); a.set_title(f'{"A 固定切點" if ver == "A" else "B 每日全市場排名"}｜{kind}')
         if c_ == 0: a.set_ylabel('價差（上＝大）')
         if r_ == 1: a.set_xlabel('波動（右＝大）')
-fig.suptitle(f'座標系流向：每格箭頭＝5 日後平均移動（格數），顏色越深＝樣本越多｜紅框＝階梯｜奇數代碼、每 5 日取樣 2005-01～2024-08', fontsize=11, x=0.01, ha='left', color=INK)
-fig.text(0.01, 0.005, '打亂對照＝每檔日報酬隨機排列重建價格（指標機制造成的移動）；零報酬推演＝假設未來 5 日價格不動，EMA 與波動窗口自己造成的移動。真實 − 對照＝市場資訊。', fontsize=7.5, color=INK2)
-fig.tight_layout(rect=(0, 0.02, 1, 0.95)); fig.savefig('out_tld6/圖10_座標流向.png', dpi=130)
+fig.suptitle(f'座標系流向：每格箭頭＝{STEP} 日後平均移動（格數），顏色越深＝樣本越多｜紅框＝階梯｜奇數代碼、每 {STEP} 日取樣 2005-01～2024-08', fontsize=11, x=0.01, ha='left', color=INK)
+fig.text(0.01, 0.005, f'打亂對照＝每檔日報酬隨機排列重建價格（指標機制造成的移動）；零報酬推演＝假設未來 {STEP} 日價格不動，EMA 與波動窗口自己造成的移動。真實 − 對照＝市場資訊。', fontsize=7.5, color=INK2)
+fig.tight_layout(rect=(0, 0.02, 1, 0.95)); fig.savefig(f'out_tld6/圖10_座標流向{SUF}.png', dpi=130)
 # 圖 2：階梯依來路
 G = S.groupby('來路').apply(agg); order = ['← 波動變小', '↖ 價差大＋波動小', '↑ 價差變大', '· 不動', '↙ 價差小＋波動小', '↓ 價差變小', '↗ 價差大＋波動大', '→ 波動變大', '↘ 價差小＋波動大']
 G = G.reindex([o for o in order if o in G.index])
@@ -138,8 +138,8 @@ for a, (col, ttl, mul, fm) in zip(ax, [('60日淨', '60 日淨報酬（%）', 10
     for yi, vi, n in zip(y, v, G.筆數): a.text(vi, yi, ' ' + fm.format(vi) + (f'（{int(n)}）' if col == '60日淨' else ''), va='center', fontsize=7.5, color=INK)
     a.set_yticks(y, G.index, fontsize=8.5); a.invert_yaxis(); a.set_title(ttl); a.grid(axis='x', color='#eeeeee', lw=.6); a.set_axisbelow(True)
     if col == '60日淨勝率': a.axvline(50, color=INK2, ls='--', lw=.8); a.set_xlim(30, 70)
-fig.suptitle('階梯內，依「前 5 日從哪個方向進來」：藍＝從低波動方向來、橘＝從高波動方向來｜A 固定切點、奇數代碼、扣成本 0.77%', fontsize=11, x=0.01, ha='left', color=INK)
-fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig('out_tld6/圖11_階梯來路.png', dpi=140)
+fig.suptitle(f'階梯內，依「前 {STEP} 日從哪個方向進來」：藍＝從低波動方向來、橘＝從高波動方向來｜A 固定切點、奇數代碼、扣成本 0.77%', fontsize=11, x=0.01, ha='left', color=INK)
+fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig(f'out_tld6/圖11_階梯來路{SUF}.png', dpi=140)
 # 圖 3：B 座標 60 日淨報酬地圖
 from matplotlib.colors import TwoSlopeNorm, LinearSegmentedColormap
 cm = LinearSegmentedColormap.from_list('div', ['#f47230', '#f3f3f3', '#257de0'])
@@ -149,4 +149,4 @@ for i in range(v.shape[0]):
     for k in range(v.shape[1]): a.text(k, i, f'{v[i, k]:+.1f}\n({int(hbn.iat[i, k])})', ha='center', va='center', fontsize=7.5, color=INK)
 a.set_xticks(range(5), [f'V{i + 1}' for i in range(5)]); a.set_yticks(range(8), [f'P{i + 1}' for i in range(8)]); a.set_xlabel('波動（每日排名五分位，右＝大）'); a.set_ylabel('價差（每日排名八分位，上＝大）')
 a.set_title('B 每日排名座標：60 日淨報酬（%，扣成本）\n顏色中點＝+2.4%（股池平均）｜奇數、每 5 日取樣', fontsize=10)
-fig.tight_layout(); fig.savefig('out_tld6/圖12_排名座標報酬.png', dpi=140)
+fig.tight_layout(); fig.savefig(f'out_tld6/圖12_排名座標報酬{SUF}.png', dpi=140)
