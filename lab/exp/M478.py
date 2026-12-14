@@ -71,7 +71,7 @@ def main():
     Tp = pd.DataFrame(top, columns=['pool', 't', 'j', 'par', 'r'])
     for X in (D, Tp, Cv): X['yr'] = pd.DatetimeIndex(d.dates[X.t]).year
     D['期'] = np.where(D.yr < 2016, '2005–15', '2016–24'); Tp['期'] = np.where(Tp.yr < 2016, '2005–15', '2016–24')
-    D['lt'] = (D.r50 <= -.2).astype(float); D['rt'] = (D.r50 >= .3).astype(float)
+    D['ltail'] = (D.r50 <= -.2).astype(float); D['rt'] = (D.r50 >= .3).astype(float)
     rng = np.random.default_rng(1)
 
     def boot(E, a, col):
@@ -81,7 +81,7 @@ def main():
         return np.quantile(bs, .025), np.quantile(bs, .975)
 
     def ctab(E):
-        return E.groupby('pool').apply(lambda g: pd.Series({'筆數': len(g), '50日超額': g.x50.mean(), '50日左尾': g.lt.mean(), '50日右尾': g.rt.mean(), '淨勝率': (g.r50 > 0).mean(),
+        return E.groupby('pool').apply(lambda g: pd.Series({'筆數': len(g), '50日超額': g.x50.mean(), '50日左尾': g.ltail.mean(), '50日右尾': g.rt.mean(), '淨勝率': (g.r50 > 0).mean(),
             '2005–15': g[g.期 == '2005–15'].x50.mean(), '2016–24': g[g.期 == '2016–24'].x50.mean(), '60日超額（對照）': g.x60.mean()})).reindex(['P0', 'P1', 'P2', 'P2 無閘門'])
 
     def ttab(E):
@@ -90,11 +90,11 @@ def main():
     res = {}
     for nm, par in (('偶數', 0), ('奇數', 1)):
         E, Q = D[D.par == par], Tp[Tp.par == par]; ct, tt = ctab(E), ttab(Q); r = dict(ct=ct, tt=tt)
-        p0 = E[E.pool == 'P0']; ex = p0[~p0.inQT]; kp = p0[p0.inQT]; r['ex_lt'], r['kp_lt'] = ex.lt.mean(), kp.lt.mean()
+        p0 = E[E.pool == 'P0']; ex = p0[~p0.inQT]; kp = p0[p0.inQT]; r['ex_lt'], r['kp_lt'] = ex.ltail.mean(), kp.ltail.mean()
         for a in ('P1', 'P2'):
             r[a] = dict(lt=ct.loc[a, '50日左尾'] - ct.loc['P0', '50日左尾'], x=ct.loc[a, '50日超額'] - ct.loc['P0', '50日超額'],
                         e=ct.loc[a, '2005–15'] - ct.loc['P0', '2005–15'], l=ct.loc[a, '2016–24'] - ct.loc['P0', '2016–24'],
-                        tr=tt.loc[a, '每筆平均'] - tt.loc['P0', '每筆平均'], tl=tt.loc[a, '≤−10%'] - tt.loc['P0', '≤−10%'], ci=boot(E[E.pool.isin(['P0', a])], a, 'x50'), cil=boot(E[E.pool.isin(['P0', a])], a, 'lt'))
+                        tr=tt.loc[a, '每筆平均'] - tt.loc['P0', '每筆平均'], tl=tt.loc[a, '≤−10%'] - tt.loc['P0', '≤−10%'], ci=boot(E[E.pool.isin(['P0', a])], a, 'x50'), cil=boot(E[E.pool.isin(['P0', a])], a, 'ltail'))
         res[nm] = r
     e = res['偶數']
     c = {}
