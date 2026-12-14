@@ -4,7 +4,7 @@
 # 每日流程（t 日；與 lab/core/sim.py 修正模式逐行對應）：
 #   1. 下市 B 凍結部位在下市日回收。
 #   2. 執行昨天排定的賣單（跌停鎖死、停牌、開盤無價且不可疑 → 留到下次）。
-#   3. 執行昨天排定的買單（開盤＋滑價；漲停鎖死、停牌、開盤可疑不買）；每檔＝買前淨值 ÷ 名額（portfolio.size_atr 有值時再乘 min(1, size_atr ÷ 前一日 ATR%)，餘額留現金；L-199）。
+#   3. 執行昨天排定的買單（開盤＋滑價；漲停鎖死、停牌、開盤可疑不買）；每檔＝買前淨值 ÷ 名額（portfolio.size_atr 有值時再乘 min(1, size_atr ÷ 前一日 ATR%)，餘額留現金；L-199）。portfolio.hv_cap：高波動（前一日 ATR% ≥ hv_thr，預設 3.24%）持股最多幾檔，超過則改買下一名（L-300）。
 #   4. 最後有效日：下市 A 以收盤出清；B 且跌停鎖死者凍結。
 #   5. 收盤估值；依 exits 的順序檢查出場（第一個成立者），排定明天賣。停牌日只檢查時間類出場。
 #   6. 有空位且 entry_block 為假：當日候選（rank 非空值）每檔以 daily_drop 機率略過，依排名補滿空位，排定明天買。
@@ -40,7 +40,7 @@ def check_spec(S):
     if sg is not None:
         if set(sg) - {'mode', 'rules'}: raise ValueError(f"signals 有引擎不認得的欄位：{sorted(set(sg) - {'mode', 'rules'})}")
         if sg.get('mode', 'fix') != 'fix': raise ValueError('signals.mode 只支援 fix')
-    bp = set(S['portfolio']) - {'slots', 'daily_drop', 'size_atr'}
+    bp = set(S['portfolio']) - {'slots', 'daily_drop', 'size_atr', 'hv_cap', 'hv_thr'}
     if bp: raise ValueError(f'portfolio 有引擎不認得的欄位：{sorted(bp)}')
 
 
@@ -136,7 +136,7 @@ class RankSim:
         """第 p_ 條擾動路徑：起始日錯開 p_ mod 20、種子 1000＋p_、每日候選以 daily_drop 機率略過（L-113 1b）。
         seed_base：種子起點（預設 1000＝L-113；M-260 換種子量測雜訊）。
         回傳（日報酬 Series、交易紀錄 list、持股比例 Series）；交易紀錄欄位同 lab/core/sim.py。"""
-        S = self.S; n = S['portfolio']['slots']; drop = S['portfolio'].get('daily_drop', 0.0); szt = S['portfolio'].get('size_atr')
+        S = self.S; n = S['portfolio']['slots']; drop = S['portfolio'].get('daily_drop', 0.0); szt = S['portfolio'].get('size_atr'); hvc = S['portfolio'].get('hv_cap'); hvt = S['portfolio'].get('hv_thr', 0.0324)
         rng = np.random.default_rng(seed_base + p_); dates = self.dates; T_ = self.T if end is None else end
         s0 = self.s0 + p_ % 20; Ov, Cf, CA, RK, VALID = self.Ov, self.Cf, self.CA, self.RK, self.VALID
         FEE, TAX, SLIP = self.FEE, self.TAX, self.SLIP
@@ -163,13 +163,15 @@ class RankSim:
                 for j in buy:
                     if j in pos or len(pos) >= n: continue
                     if not self._buyable(t, j): continue
+                    hv = bool(np.isfinite(self.ATRP[t - 1, j]) and self.ATRP[t - 1, j] >= hvt)
+                    if hvc is not None and hv and sum(1 for q in pos.values() if q.get('hv')) >= hvc: continue   # L-300：高波動名額上限
                     px = Ov[t, j] * (1 + SLIP); sc = 1.0
                     if szt is not None:                              # L-199：部位依進場前一日 ATR% 縮小（目標÷ATR%，上限 1；ATR 缺值＝1），餘額留現金
                         a_ = self.ATRP[t - 1, j]; sc = 1.0 if not (np.isfinite(a_) and a_ > 0) else min(1.0, szt / float(a_))
                     own = min(E / n * sc, cash)
                     if own <= 0: break
                     p = dict(sh=own * (1 - FEE) / px, t0=t, px=px, own=own, E=E, st=False)
-                    self._init(p, t, j, rng); pos[j] = p; cash -= own
+                    p['hv'] = hv; self._init(p, t, j, rng); pos[j] = p; cash -= own
             sell, buy = keep, []
             for j in [j for j in pos if self.LAST[j] == t and not pos[j].get('dead')]:
                 p = pos[j]; lk = bool(self.LD[t, j]); p['lk'] = lk
@@ -193,7 +195,16 @@ class RankSim:
                 cnd = np.where(~np.isnan(RK[t]))[0]
                 if ban is not None: cnd = cnd[~np.isin(cnd, ban)]
                 if drop: cnd = cnd[rng.random(len(cnd)) >= drop]
-                buy = [j for j in cnd[np.argsort(RK[t, cnd])] if j not in pos and j not in sell][:free]
+                buy = [j for j in cnd[np.argsort(RK[t, cnd])] if j not in pos and j not in sell]
+                if hvc is not None:                                  # L-300：高波動（決策日 ATR% ≥ hv_thr）最多 hv_cap 檔，含續抱者
+                    k_ = sum(1 for j, q in pos.items() if q.get('hv') and j not in sell); bb = []
+                    for j in buy:
+                        if np.isfinite(self.ATRP[t, j]) and self.ATRP[t, j] >= hvt:
+                            if k_ >= hvc: continue
+                            k_ += 1
+                        bb.append(j)
+                    buy = bb
+                buy = buy[:free]
         for j, p in pos.items():
             close(j, p, T_ - 1, p['val'] if p.get('dead') else Cf[T_ - 1, j] * (1 - SLIP), '期末未平倉')
         return (pd.Series(eq, index=dates).dropna().pct_change().fillna(0), tr, pd.Series(ex, index=dates).dropna())
