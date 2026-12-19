@@ -40,7 +40,8 @@ def run(sim, keep, sb, end=END):
         rng = np.random.default_rng(sb + p); s0 = i0 + p % 20
         A = KeepAccount(sim, 1.0, sim.SKIP, rng, keep); ret = np.zeros(T)
         for i in range(s0, T): ret[i] = A.step(i, s0)
-        out.append((pd.Series(ret[i0:T], index=sim.dates[i0:T]), A))
+        info = dict(buys=sum(1 for e in A.log if e[1] == '買' and e[5] == '換股'), nkeep=list(A.nkeep))
+        out.append((pd.Series(ret[i0:T], index=sim.dates[i0:T]), info)); del A
     return out
 
 
@@ -57,11 +58,11 @@ def main():
     L = ['# L-305：X1 主候選續抱緩衝（3 種子 × 100 路徑中位數；2005～2024-12）\n', '| 版本 | ' + ' | '.join(SG) + ' | 年買進筆數 | 平均持股 |', '|' + '---|' * (len(SG) + 3)]
     def turn(k):
         acc = [x[1] for sb in SEEDS for x in R[k][sb]]
-        buys = np.mean([sum(1 for e in A.log if e[1] == '買' and e[5] in ('換股',)) for A in acc]); yrs = 20
+        buys = np.mean([A['buys'] for A in acc]); yrs = 20
         return buys / yrs
     def hold(k):
         acc = [x[1] for x in R[k][1000]]
-        return np.mean([np.mean([n + b for _, n, b in A.nkeep]) for A in acc]) if k != 'x_dh5' else np.nan
+        return np.mean([np.mean([n + b for _, n, b in A['nkeep']]) for A in acc]) if k != 'x_dh5' else np.nan
     TN = {k: turn(k) for k in R}
     for k in R:
         L.append(f'| {k} | ' + ' | '.join('{:+.1%}／{:.1%}／{:.2f}'.format(*MA[k][g][:3]) for g in SG) + f' | {TN[k]:.0f} | {hold(k):.1f} |')
@@ -81,7 +82,7 @@ def main():
     yr = lambda s: s.groupby(s.index.year).apply(lambda x: (1 + x).prod() - 1)
     pm = {k: E.path_mean([x[0] for sb in SEEDS for x in R[k][sb]]) for k in R}
     L += ['\n## 年度（路徑平均）', pd.DataFrame({k: yr(v) for k, v in pm.items()}).to_markdown(floatfmt='+.1%')]
-    A1 = [x[1] for x in R['K1'][1000]]; kp = pd.DataFrame([(d_, n, b) for A in A1 for d_, n, b in A.nkeep], columns=['d', 'k', 'b'])
+    A1 = [x[1] for x in R['K1'][1000]]; kp = pd.DataFrame([(d_, n, b) for A in A1 for d_, n, b in A['nkeep']], columns=['d', 'k', 'b'])
     kp['y'] = pd.to_datetime(kp.d).dt.year; g = kp.groupby('y')[['k', 'b']].mean()
     L += ['\n## K1：每期續抱股數／原名單數（種子 1000 平均）', g.T.to_markdown(floatfmt='.1f')]
     head = ('K1 候選採用（L-186 結束後才可改；須獨立複核）' if ok else ('K1 無差別，依簡單原則不採用' if nd else 'K1 不採用')) + f"（ΔCalmar {res['K1'][3]['2016–20']:+.2f}／{res['K1'][3]['2021–24']:+.2f}；年買進 {TN['x_dh5']:.0f}→{TN['K1']:.0f}）"
