@@ -30,7 +30,7 @@ label.btn{display:inline-block;padding:6px 12px;border:1px solid #d0d5dd;border-
 <script>
 const $=s=>document.querySelector(s), fmt=(x,d=0)=>x==null||isNaN(x)?'—':Number(x).toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct=(x,d=1)=>x==null||isNaN(x)?'—':(x*100).toFixed(d)+'%', cls=x=>x>0?'pos':(x<0?'neg':'');
-const TABS=['總覽','明天的單','持股','資金曲線','月報酬','交易紀錄','實際成交','資金異動','設定']; let tab='總覽', conf=null, S=null, bi=0;
+const TABS=['總覽','明天的單','持股','資金曲線','月報酬','交易紀錄','實際成交','每月檢查','資金異動','設定']; let tab='總覽', conf=null, S=null, bi=0;
 async function api(p,opt){const r=await fetch(p,opt);const j=await r.json();if(!r.ok)throw new Error(j['錯誤']||r.status);return j}
 function tabs(){$('#tabs').innerHTML=TABS.map(t=>`<a class="${t==tab?'on':''}" onclick="go('${t}')">${t}</a>`).join('')}
 function go(t){tab=t;tabs();render()}
@@ -59,7 +59,7 @@ function render(){const v=$('#view');if(tab=='設定')return renderConf(v);if(ta
  if(tab=='總覽'){v.innerHTML=head+'<div class="grid">'+
   card('權益',fmt(A['權益']),`現金 ${fmt(A['現金'])}（${pct(A['現金比例'])}）`)+card('損益金額',fmt(A['損益金額']),`累計淨投入 ${fmt(A['累計淨投入'])}`,cls(A['損益金額']))+
   card('累計報酬（時間加權）',pct(A['累計報酬']),`大盤 ${pct(A['大盤累計'])}`,cls(A['累計報酬']))+card('累計超額',pct(A['累計超額']),'策略 − 大盤',cls(A['累計超額']))+
-  card('目前回撤',pct(A['目前回撤']),`最大 ${pct(A['最大回撤'])}`)+card('風險燈號',`<span class="lamp ${A['燈號']}">${A['燈號']}</span>`,'黃燈 −30%／紅燈 −35%')+
+  card('目前回撤',pct(A['目前回撤']),`最大 ${pct(A['最大回撤'])}`)+card('風險燈號',`<span class="lamp ${A['燈號']}">${A['燈號']}</span>`,'黃燈 −30%／紅燈 −35%')+healthCard()+
   card('持股檔數',A['持股檔數'],`交易日數 ${A['交易日數']}`)+card('月勝率',pct(A['月勝率'],0),`已實現勝率 ${pct(A['已實現勝率'],0)}`)+(A['待取出']?card('待取出',fmt(A['待取出']),'現金不足，賣出後再取'):'')+'</div>'+
   line('c1',S['序列']['日期'],[{n:'權益',v:S['序列']['權益'],c:'#2563eb'},{n:'大盤（同資金）',v:S['序列']['大盤同資金'],c:'#98a2b3'},{n:'累計淨投入',v:S['序列']['累計淨投入'],c:'#f79009'}],{title:'資金曲線'})+
   `<h3>明天的單</h3>`+orders()}
@@ -70,6 +70,7 @@ function render(){const v=$('#view');if(tab=='設定')return renderConf(v);if(ta
   line('c',s['日期'],[{n:'回撤',v:s['回撤'],c:'#d92d20'}],{title:'回撤',pct:1,zero:1,h:220})+line('d',s['日期'],[{n:'現金比例',v:s['現金比例'],c:'#079455'}],{title:'現金比例（空頭時應自動升高）',pct:1,zero:1,h:200})}
  if(tab=='月報酬')v.innerHTML=head+bars(S['月報酬'])+table([...S['月報酬']].reverse(),[['月份'],['月報酬',null,pct,1],['大盤',null,pct,1],['超額',null,pct,1],['資金異動',null,fmt],['月底權益',null,fmt]],['月份']);
  if(tab=='實際成交')return renderActual(v,head);
+ if(tab=='每月檢查')return renderHealth(v,head);
  if(tab=='交易紀錄')v.innerHTML=head+'<input id="q" placeholder="篩選代碼或名稱" oninput="ftr()"> <span class="note">最近 800 筆</span><div id="tr"></div>',ftr()}
 function ftr(){const q=($('#q')||{}).value||'';const r=[...S['交易紀錄']].reverse().filter(x=>!q||x['代碼'].includes(q)||x['名稱'].includes(q));
  $('#tr').innerHTML=table(r,[['日期'],['代碼'],['名稱'],['買賣'],['股數',null,fmt],['成交價',null,x=>fmt(x,2)],['金額',null,fmt],['已實現損益',null,fmt,1],['原因']],['日期','代碼','名稱','買賣','原因'])}
@@ -99,6 +100,17 @@ function renderActual(v,head){const a=S['實際成交'];const P=x=>x==null?'—'
   '<h3>配對結果</h3>'+table([...a['配對']].reverse(),[['模型日期'],['實際日期'],['差幾日'],['代碼'],['名稱'],['買賣'],['實際股數',null,fmt],['實際均價',null,x=>fmt(x,2)],['模型開盤價',null,x=>fmt(x,2)],['模型成交價',null,x=>fmt(x,2)],['比模型不利','對模型不利',P],['比開盤不利','對開盤不利',P]],['模型日期','實際日期','代碼','名稱','買賣'])+
   '<h3>模型有成交、但沒找到你的實際成交</h3>'+table([...a['模型未下單']].reverse(),[['日期'],['代碼'],['買賣'],['原因']],['日期','代碼','買賣','原因'])+
   '<h3>非本策略的成交（不計入）</h3>'+table(a['非策略成交'],[['日期'],['代碼'],['名稱'],['買賣'],['股數',null,fmt],['均價',null,x=>fmt(x,2)]],['日期','代碼','名稱','買賣'])}
+function healthCard(){const c=S['每月檢查'];if(!c)return '';const h=c['健康'];return h['錯誤']?card('健康檢查','—','計算失敗，見「每月檢查」'):
+ card('健康檢查（12 個月超額）',`<span class="lamp ${h['燈號']}">${h['燈號']}</span>`,`${h['月底']} 月底 ${pct(h['超額12'])}，門檻 ${pct(h['門檻12'])}`)}
+function copyHealth(){const a=document.createElement('textarea');a.value=S['每月檢查']['文字'];document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();$('#hmsg').textContent='已複製，可直接貼給 Claude'}
+function renderHealth(v,head){const c=S['每月檢查'];if(!c){v.innerHTML=head+'<p class="note">這個帳本沒有每月檢查：只有「主候選」有。主候選若也看不到，請先按「更新資料並執行」。</p>';return}
+ const h=c['健康'],r=c['營收'];let a='<h3>1. 策略健康檢查（M-483）</h3>',b='<h3>2. 營收更正檢查（M-485）</h3>';
+ if(h['錯誤'])a+=`<p class="note">計算失敗：${h['錯誤']}</p>`;else a+=`<p><span class="lamp ${h['燈號']}">${h['燈號']}</span> ${h['說明']}</p><div class="grid">`+
+  card('12 個月超額（月底）',pct(h['超額12']),`${h['月底']}｜門檻 ${pct(h['門檻12'])}`,cls(h['超額12']))+card('連續低於門檻',`${h['連續次數']}／3 次`,'滿 3 次＝失效警報')+
+  card('6 個月超額（月底）',pct(h['超額6']),`警示 ${pct(h['門檻6'])}，只標記`,cls(h['超額6']))+card('本月暫估',pct(h['暫估12']),`${h['暫估日']}｜6 個月 ${pct(h['暫估6'])}｜不計入判定`,cls(h['暫估12']))+'</div><p></p>'+
+  table([...h['明細']].reverse(),[['月底'],['12 個月超額','超額12',pct,1],['6 個月超額','超額6',pct,1],['狀態']],['月底','狀態']);
+ if(r['錯誤'])b+=`<p class="note">計算失敗：${r['錯誤']}</p>`;else b+=`<p>${r['說明']}</p>`+table(r['明細'],[['換股日'],['當時營收的快照','快照'],['當時檔數'],['現在檔數'],['相同'],['重疊率',null,pct],['只在當時'],['只在現在'],['營收被改筆數'],['當時未公布'],['合格']],['換股日','當時營收的快照','只在當時','只在現在','合格']);
+ v.innerHTML=head+'<p><button onclick="copyHealth()">複製結果給 Claude</button> <span class="note" id="hmsg"></span></p>'+a+b+'<p class="note">超額＝策略報酬 − 加權報酬指數。健康檢查用 2005 年起的完整回測延伸到今天，不是你的模擬帳本。兩項都只監控，不會改變明天的單。</p>'}
 function orders(){const o=S['明天的單'];const t=S['今天是換股日']?'今天收盤是換股日：明天開盤依下表調整（約股數以今天收盤估，實際取整數股、可用零股）。':'非換股日：只有前一天沒成交的單（一字漲停、一字跌停、停牌）或補買會出現在這裡。';
  return `<p class="note">${t}</p>`+(o&&o.length?`<p><button onclick="copyCodes()">複製代碼</button> <button onclick="dlOrders()">下載下單清單（Excel 可開的 CSV）</button> <span class="note" id="cpmsg"></span></p>`:'')+table(o,[['代碼'],['名稱'],['動作'],['目前市值',null,fmt],['目標金額',null,fmt],['約股數',null,fmt],['參考價',null,x=>fmt(x,2)]],['代碼','名稱','動作'])}
 async function renderFlows(v){let rows=[];try{rows=await api('/api/flows/'+bi)}catch(e){}const eff=(S&&S['資金異動'])||[];

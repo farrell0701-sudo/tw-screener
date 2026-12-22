@@ -314,6 +314,11 @@ def live(book_dir, cfg, B, S, overrides, actual=None, use_actual=False):
     except PermissionError: print('！模擬交易.xlsx 正在 Excel 開著，這次沒有更新；關掉後再跑一次即可。')
     except ImportError: print('！缺少 openpyxl：請先執行 pip install openpyxl')
     sm = summary(bk, B, i_end, cfg); sm['實際成交'] = act_info
+    if cfg.get('spec') == 'x_dh5':                  # 每月檢查：M-483 健康燈號、M-485 營收更正（失敗不影響帳本）
+        try:
+            import health; from panel import twdata_path
+            sm['每月檢查'] = health.check(sim, B, twdata_path()); (book_dir / '每月檢查.md').write_text(sm['每月檢查']['文字'], encoding='utf-8')
+        except Exception as ex: sm['每月檢查'] = None; print(f'！每月檢查沒有完成：{ex}')
     snapshot(book_dir, sm)
     (book_dir / 'summary.json').write_text(json.dumps(sm, ensure_ascii=False, default=str), encoding='utf-8')
     if i_end in sim.RD:
