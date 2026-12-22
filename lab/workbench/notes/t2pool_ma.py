@@ -26,7 +26,7 @@ rows = []
 for t in wb._sample_idx('2005-01-01', '2024-08-31', 'M'):
     js = np.nonzero(np.isfinite(RKv[t]) & (d.parity == 1) & np.isfinite(F50[t]))[0]
     if len(js) == 0: continue
-    rk = pd.Series(RKv[t, js]).rank(ascending=False, pct=True).to_numpy()   # 排名百分位（小＝前段）
+    rk = pd.Series(RKv[t, js]).rank(ascending=True, pct=True).to_numpy()   # RKX：1＝最好；排名百分位小＝前段（2026-12-22 更正方向）
     for j, r in zip(js, rk):
         rows.append((t, j, r, DH[t, j], S[(10, 5)][t, j], S[(20, 5)][t, j], S[(10, 1)][t, j], S[(20, 1)][t, j], F50[t, j] - Bm[t], F50[t, j] - .0077))
 D = pd.DataFrame(rows, columns=['t', 'j', 'rk', 'dh', 'a5', 'b5', 'a1', 'b1', 'x50', 'r50']).dropna()
