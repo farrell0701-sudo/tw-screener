@@ -77,7 +77,7 @@ def main():
     self_ok = rate1 >= .001 and ny >= 15
 
     # --- PIT 名單
-    VFsim = sim.PF; L = VF.copy()                       # L：目前為止印出過的最新值；MOPS 沒有者＝FinMind 補值
+    sim.PF = np.array(sim.PF, np.float64); VFsim = sim.PF; L = VF.copy()                       # L：目前為止印出過的最新值；MOPS 沒有者＝FinMind 補值
     src = pd.DataFrame(0, index=VF.index, columns=VF.columns, dtype=np.int8)      # 1＝MOPS
     ci = pd.Index(VF.columns); col = ci.get_indexer(keys)
     rds = [t for t in sim.rd if d[t] <= LASTRB]; want = {d[t].to_period('M') - 1: t for t in rds}
