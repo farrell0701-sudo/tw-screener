@@ -53,7 +53,7 @@ def main():
     D = d[idx]; ex = np.asarray(D < SPLIT); per = {'2005–15': ex, '2016–24': ~ex}; rng = np.random.default_rng(5); nb = int(np.ceil(len(idx) / 60)); BI = [((rng.integers(0, len(idx) - 60, nb)[:, None] + np.arange(60)).ravel()[:len(idx)]) for _ in range(NB)]
     rd = [t for t in X1.rd if t >= idx[0] and t + 1 < e]
     out = ['# M-487：近高檔數（距 52 週高 ≤ 5%）vs 之後的大盤、股池、策略\n', '@@', f'- 訊號 {D[0].date()}～{D[-1].date()}，每日 {len(idx):,} 天；報酬單位＝點（%），20 個交易日；無條件大盤平均 2005–15 {pp(mk[ex].mean())}、2016–24 {pp(mk[~ex].mean())}']
-    judge = []; curves = {}
+    judge = []; curves = {}; keep = main.keep = {}
     for pn, M in POOL.items():
         cnt = (M & NH).sum(1); sz = M.sum(1); c = cnt[idx].astype(float); TG = {'大盤': mk, '整體股池': basket(M), '近高股': basket(M & NH)} | {k: fw(s) for k, s in STR[pn].items()}
         edg = np.quantile(c[ex], [.2, .4, .6, .8]); q = np.searchsorted(edg, c, side='left'); lo5, lo10 = np.quantile(c[ex], [.05, .10]); lo = q == 0
@@ -76,7 +76,7 @@ def main():
         sp = {k: pd.Series([np.nanmean(mk[(q == i) & v]) for i in range(5)]).corr(pd.Series(range(5)), method='spearman') for k, v in per.items()}
         lw = {k: (np.nanmean(mk[(c <= lo10) & v]), np.nanmean(mk[lo & (c > lo10) & v])) for k, v in per.items()}; j3 = all(x >= .7 for x in sp.values()) and all(a < b for a, b in lw.values())
         # B 門檻曲線
-        cur = {k: [(mk[(c <= n) & v].mean() - mk[v].mean()) if ((c <= n) & v).sum() >= 60 else np.nan for n in range(1, 61)] for k, v in per.items()}; curves[pn] = cur
+        cur = {k: [(mk[(c <= n) & v].mean() - mk[v].mean()) if ((c <= n) & v).sum() >= 60 else np.nan for n in range(1, 61)] for k, v in per.items()}; curves[pn] = cur; keep[pn] = (D, c, mk, mdd, TG['整體股池'])      # keep：供 M487_check.py
         good = [n for n in range(1, 61) if all(np.isfinite(cur[k][n - 1]) and cur[k][n - 1] <= -.005 for k in per)]
         out += ['\n**門檻曲線：檔數 ≤ N 時大盤 20 日報酬 − 無條件平均（點）**\n', pd.DataFrame([{'期間': k} | {f'≤{n}': pp(cur[k][n - 1]) for n in (2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60)} for k in per]).to_markdown(index=False), f'\n符合「兩期都 ≤ −0.5 點」的 N：{("最大 " + str(max(good)) + "（" + str(len(good)) + " 個 N 符合：" + str(good[0]) + "～" + str(good[-1]) + "）") if good else "沒有"}']
         # C 月中
