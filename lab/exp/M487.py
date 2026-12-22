@@ -48,6 +48,7 @@ def main():
     def strat(s): s = pd.Series(s).reindex(d).fillna(0).to_numpy(); return np.cumprod(1 + s)
     sx = strat(pd.concat([X1.path(p, 1000)[0] for p in range(20)], axis=1).fillna(0).mean(axis=1)); s2 = strat(engine.make_sim('x1', B).run(20)['mean']); s1 = strat(engine.make_sim('v41', B).run(20)['mean'])
     STR = {'T_ld 池': {'T2': s2, 'T1': s1}, '階梯池': {}, '營收池': {'X1 主候選': sx}}
+    main.pools, main.strs, main.nh = POOL, STR, NH                     # 供 M488_chart.py
     ma = pd.Series(np.asarray(B.get('TAIEX_P'), np.float64)).rolling(200).mean().to_numpy(); ix = np.asarray(B.get('TAIEX_P'), np.float64); bull = (np.r_[np.nan, ix[:-1]] > np.r_[np.nan, ma[:-1]]).astype(float)
     Ub = (NH & U).sum(1) / np.maximum(U.sum(1), 1)
     D = d[idx]; ex = np.asarray(D < SPLIT); per = {'2005–15': ex, '2016–24': ~ex}; rng = np.random.default_rng(5); nb = int(np.ceil(len(idx) / 60)); BI = [((rng.integers(0, len(idx) - 60, nb)[:, None] + np.arange(60)).ravel()[:len(idx)]) for _ in range(NB)]
