@@ -82,6 +82,7 @@ def main():
          f'- 空手而無法算 z 的下跌月 {skipped} 個（不計入）；beta 用中位數補 {fillb} 檔次；歷史下跌月 z 標準差 {hz.std():.2f}、z ≤ −1.5 占 {(hz <= -1.5).mean():.0%}',
          '\n## 下跌月（大盤 ≤ −3%）：歷史 vs 近期', side(c).to_markdown(), '\n## 近期每個下跌月（日報酬相加）', tab(dn).to_markdown(),
          '\n## 對照：上漲月（大盤 ≥ +3%）', side(u).to_markdown(), '\n## 近期每個上漲月', tab(up).to_markdown(), '\n## 敏感度', pd.DataFrame(se).to_markdown(index=False), '\n## 每年平均（2026 到 10 月）', Y.to_markdown()]
+    main.frame = M                                        # 供 M486_check.py 使用
     return dict(summary='\n'.join(S) + '\n', n_variants=0, headline=f"{ver}（z {c['z近期']:+.2f}、百分位 {c['z百分位']:.0%}；曝險倍數 {c['倍數歷史']:.2f}→{c['倍數近期']:.2f}）")
 
 
