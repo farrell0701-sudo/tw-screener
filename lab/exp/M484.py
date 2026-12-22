@@ -38,7 +38,7 @@ def main():
     one = kmap.drop_duplicates(['stock_id', 'security_key']).groupby('stock_id').security_key.agg(['first', 'size']); one = one[one['size'] == 1]['first']
     nokey = o.security_key.isna(); o.loc[nokey, 'security_key'] = o.loc[nokey, 'stock_id'].map(one); unm = o.security_key.isna().mean()
     o = o[o.security_key.notna()]
-    piv = lambda c: o.pivot_table(index='m', columns='security_key', values=c, aggfunc='last').astype(float).reindex(columns=VF.columns) * 1000
+    piv = lambda c: o.pivot_table(index='m', columns='security_key', values=c, aggfunc='last').astype(float).reindex(index=pd.period_range(o.m.min(), o.m.max(), freq='M'), columns=VF.columns) * 1000
     A0, A1, A12 = piv('rev'), piv('rev_prev_month'), piv('rev_last_year')
     pos = lambda X: X.where(X > 0)
     ks = pd.period_range('2005-01', '2024-12', freq='M')
