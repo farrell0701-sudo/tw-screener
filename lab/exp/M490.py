@@ -64,6 +64,7 @@ def main():
     out.append('\n逐年 X1e（HD − HU）：' + '、'.join(f'{q} {pp(df(y, a, b, yy == q))}' for q in sorted(set(yy)) if (a & (yy == q)).sum() >= 5 and (b & (yy == q)).sum() >= 5))
     m1, m2 = res[('奇→偶（主）', 'X1')], res[('奇→偶（主）', '營收池')]; j1 = all(max(m['d']) <= -.01 and m['c'][1] < 0 for m in (m1, m2)); j2 = m1['p'] <= .017; j3 = max(m1['hd']) <= 0; k = lambda z: '✓' if z else '✗'
     out[1] = f'- 判準 1 重現：{k(j1)}\n- 判準 2 平移（X1e p {m1["p"]:.1%}，門檻 1.7%）：{k(j2)}\n- 判準 3 HD 本身 ≤ 0（{pp(m1["hd"][0])}／{pp(m1["hd"][1])}）：{k(j3)}\n'
+    main.X = dict(D=D, ex=ex, sig=sig, tgt=tgt, yy=yy, seg=seg, BI=BI, idx=idx, mi=np.cumprod(1 + np.asarray(B.get('TAIEX_TR_RET'), float)), df=df, shift=shift)      # 供 M490_check.py
     return dict(summary='\n'.join(out) + '\n', n_variants=0, headline=f'重現{k(j1)} 平移{k(j2)} 可停手{k(j3)}：X1e HD−HU {pp(m1["d"][0])}／{pp(m1["d"][1])}、p {m1["p"]:.1%}')
 
 
