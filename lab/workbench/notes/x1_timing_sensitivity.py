@@ -85,3 +85,14 @@ for i in range(1, len(bd) - 1):
         g = lambda j: (lambda z: np.nanmean(z) if len(z) else np.nan)((np.where(X.OA[p1, j] > 0, X.OA[p1, j], X.Cf[p1, j]) / np.where(X.OA[p0, j] > 0, X.OA[p0, j], X.Cf[p0, j]) - 1)); rows.append((dt[e].year, q, g(a[~X.LU[e, a]]), g(b_), g(u)))
 Q = pd.DataFrame(rows, columns=['y', 'q', 'new', 'old', 'all'])
 for q, g in Q.groupby('q'): f = lambda c, k: (g[c] - g['all'])[k].mean() * 100; p, z = g.y <= 2015, g.y > 2015; print(f'第 {["1～5", "6～10", "11～15", "16～下次換股"][q]} 個交易日：新名單 {g.new.mean() * 100:+.2f}%（減股池 {f("new", p):+.2f}／{f("new", z):+.2f}）、舊名單 {g.old.mean() * 100:+.2f}%（減股池 {f("old", p):+.2f}／{f("old", z):+.2f}）、股池 {g["all"].mean() * 100:+.2f}%')
+print('\n十一、名單固定用原換股日收盤（貼高、W%R、營收都不重算） vs 買進前一日重算'); import bisect
+_l0 = lst; bs = sorted(bd)
+def fixed(ex): m = {e - 1: bs[bisect.bisect_right(bs, e - 1) - 1] for e in ex}; return lambda t: _l0(m[t])
+def both(ex, **kw):
+    global lst
+    a = run(ex, **kw); lst = fixed([e for e in ex if S0 <= e < CUTI]); b = run(ex, **kw); lst = _l0; return a, b
+for nm, ex in (('首個週三換股', WED), ('月底最後交易日換股', last_td)): (a, ra), (b, rb) = both(ex); print(f'{nm}：當天重算 {fm(met(a, E_))}｜{fm(met(a, ~E_))}（{np.mean([x[1] for x in ra]):.1f} 檔）；固定原名單 {fm(met(b, E_))}｜{fm(met(b, ~E_))}（{np.mean([x[1] for x in rb]):.1f} 檔）；重算 − 固定 {yd(a, b)}；固定 − 現行 {yd(b, R0)}')
+al = np.ones(len(R0), bool); O_ = []
+for k in range(1, 18):
+    (a, ra), (b, rb) = both(shift(k)); f = _l0; ov = np.mean([len(np.intersect1d(_l0(t + k - 1), _l0(t))) / max(len(_l0(t)), 1) for t in bd if t + k < CUTI and t >= S0]); O_.append((met(a, al)[0], met(b, al)[0])); print(k, f'重算 {met(a, E_)[0]:+.1%}｜{met(a, ~E_)[0]:+.1%} 全期 {met(a, al)[0]:+.1%}／Calmar {met(a, al)[2]:.2f}；固定 {met(b, E_)[0]:+.1%}｜{met(b, ~E_)[0]:+.1%} 全期 {met(b, al)[0]:+.1%}／{met(b, al)[2]:.2f}；重算−固定 {yd(a, b)}；原名單仍在的比例 {ov:.0%}')
+O_ = np.array(O_) * 100; print('k=2～17 平均：重算 − 固定', f'{(O_[1:, 0] - O_[1:, 1]).mean():+.1f} 點；k=8～16 重算 {O_[7:16, 0].mean():.1f}% 固定 {O_[7:16, 1].mean():.1f}%')
