@@ -1,7 +1,9 @@
 # L-309B：X1 改良版（L-309 主版本，鎖定）2025-01-02～2026-11-13 一致性檢查，只跑一次。判準見 registry_L.md L-309B。
 import sys, types, io, contextlib
 from multiprocessing import Pool
+from pathlib import Path
 import numpy as np, pandas as pd
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import L309
 from L309 import Sim, Acc, engine, setup, score, weak
 
