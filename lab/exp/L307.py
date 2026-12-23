@@ -4,7 +4,7 @@ from multiprocessing import Pool
 from pathlib import Path
 import numpy as np, pandas as pd
 LAB = Path(__file__).resolve().parents[1]
-for p in ('kit', 'core', 'exp', 'data'): sys.path.insert(0, str(LAB / p))
+for p in ('kit', 'core', 'exp', 'data', 'workbench'): sys.path.insert(0, str(LAB / p))
 from data import Base
 import engine, full
 import evalu as E
