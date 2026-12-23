@@ -68,6 +68,7 @@ def main(pars=(0, 1, None), np_=NP, seeds=SEEDS):
     a = full.FullSim(engine.load_spec('x_dh5'), B).path(0, 1000, end=END)[0].to_numpy(); assert np.allclose(a, one((None, None, 1000, 0, None, True))[0]), '關閉續抱時與原版不同'
     ds = s.dates[int(s.dates.searchsorted(pd.Timestamp(s.S['start']))):int(s.dates.searchsorted(pd.Timestamp(END), side='right'))]
     J = [(par, g, sb, p, None, True) for par in pars for g in VAR.values() for sb in seeds for p in range(np_)] + [(par, g, 1000, 0, 0., False) for par in pars for g in VAR.values()]
+    import types; sys.modules.setdefault(__name__, types.ModuleType(__name__)).one = one          # run.py 載入時未註冊模組，平行執行需要
     with Pool(2) as po: R = dict(zip(J, po.imap(one, J, chunksize=10)))
     ser = lambda r: pd.Series(r, index=ds); met = lambda P, g: np.nanmedian(np.array([E.met(ser(r).loc[SG[g][0]:SG[g][1]]) for r in P]), axis=0)
     PP = lambda par, g, sbs=seeds: [R[(par, g, sb, p, None, True)][0] for sb in sbs for p in range(np_)]
