@@ -57,3 +57,11 @@ for nm, D in (('X1', S1), ('G', S0)):
 print('\n五、哪一段漲得多，能不能看出下月營收會好（X1 名單內，漲幅前半 vs 後半，下月驚喜高的比例 %）')
 for w, n in enumerate(WN): h = S1.dropna(subset=['good', f'w{w}']); p = h.good.groupby(h.groupby('t')[f'w{w}'].rank(pct=True) > .5).mean() * 100; print(f'   {n}：{p.loc[True]:.0f} vs {p.loc[False]:.0f}')
 import json; print('CHART', json.dumps({c: [round(float(v), 1) for v in z[c]] for c in z}), list(z.index))
+print('\n六、（使用者追問）月底 5 日漲得多的，之後到換股有沒有比較好；標準：漲多半 − 漲少半，C＋D 段 95% 不含 0 且兩期同號')
+for nm, D in (('X1 名單', S1), ('G 同樣貼高、營收不突出', S0)):
+    H = D.copy(); H['cd'] = H.w2 + H.w3.fillna(0); H['rk'] = H.groupby('t').w1.rank(pct=True); H['hi'] = H.rk > .5; H['n'] = H.groupby('t').j.transform('size'); H = H[H.n >= 4]
+    def dd_(a, b, c): v = (H[a].groupby(H.t)[c].mean() - H[b].groupby(H.t)[c].mean()).dropna(); y = np.array([dt[i].year for i in v.index]); return f'{ci(v)}；{two(v.to_numpy(), y)}（{len(v)} 期）'
+    per = lambda m, c: H[m].groupby('t')[c].mean().mean() * 100; e = lambda m: f'月底5日 {per(m, "w1"):+.2f}、月初5日 {per(m, "w2"):+.2f}、第6日～換股 {per(m, "w3"):+.2f}、月初到換股合計 {per(m, "cd"):+.2f}；合計 ≤−10% {(H.cd[m] <= np.log(.9)).mean():.1%}、≥+10% {(H.cd[m] >= np.log(1.1)).mean():.1%}；下月驚喜高 {H.good[m].mean():.0%}'
+    print(f'\\n{nm}'.replace('\\n', '\n')); print('  漲多半：', e(H.hi)); print('  漲少半：', e(~H.hi)); print('  漲多 − 漲少：月初5日', dd_(H.hi, ~H.hi, 'w2'), '｜第6日～換股', dd_(H.hi, ~H.hi, 'w3'), '｜合計', dd_(H.hi, ~H.hi, 'cd')); T1, T3 = H.rk > 2 / 3, H.rk <= 1 / 3; print('  前 1/3 − 後 1/3 合計', dd_(T1, T3, 'cd'))
+    g1, g0 = H.good == 1, H.good == 0; print('  2×2（月初到換股合計，每期平均 %｜筆數占比）：', '；'.join(f'{a}{b} {per(p & q, "cd"):+.2f}｜{(p & q).sum() / (g1 | g0).sum():.0%}' for a, p in (('漲多・', H.hi), ('漲少・', ~H.hi)) for b, q in (('猜對（下月好）' if a[1] == '多' else '下月好', g1), ('猜錯（下月不好）' if a[1] == '多' else '下月不好', g0))))
+    print('  漲多半內 下月好 − 不好 合計', dd_(H.hi & g1, H.hi & g0, 'cd'), '｜漲少半內', dd_(~H.hi & g1, ~H.hi & g0, 'cd'))
