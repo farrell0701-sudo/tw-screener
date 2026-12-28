@@ -11,7 +11,7 @@ def load():
     f = f[(f.futures_id == 'TGF') & (f.trading_session == 'position') & f.contract_date.astype(str).str.fullmatch(r'\d{6}')].copy(); f['date'] = pd.to_datetime(f.date); f = f[f.date <= CUT]; assert f.date.max() <= CUT
     P = f.pivot(index='date', columns='contract_date', values='settlement_price').sort_index(); O = f.pivot(index='date', columns='contract_date', values='open').reindex(P.index); P, O = P.where(P > 0), O.where(O > 0); days = P.index
     s = pd.read_parquet(DS / 'TaiwanFuturesFinalSettlementPrice/all.parquet'); s = s[s.futures_id == 'TGF']; st = {str(m): pd.Timestamp(str(d)[:10]) for m, d in zip(s.contract_month, s.date)}; cs = [c for c in P.columns if int(c[4:]) % 2 == 0]
-    out = {c: int(days.searchsorted(st[c])) - 1 - 5 for c in cs}                      # 換出日＝最後交易日前第 5 個交易日（結算後改持下一個）
+    out = {c: int(days.searchsorted(st[c])) - 1 - 5 if st[c] <= days[-1] else 10 ** 9 for c in cs}                      # 換出日＝最後交易日前第 5 個交易日（結算後改持下一個）
     n = len(days); held = []; k = 0                                                    # held[t]＝t 日「盤中」持有的合約
     for t in range(n):
         while k < len(cs) - 1 and out[cs[k]] < t: k += 1
