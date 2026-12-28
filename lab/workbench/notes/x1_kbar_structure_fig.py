@@ -1,0 +1,36 @@
+"""O-208 圖：python3 x1_kbar_structure_fig.py <輸出資料夾>（圖含價格，不放進公開 repo）"""
+import sys, pickle, io, contextlib, numpy as np, pandas as pd; from pathlib import Path
+import x1_kbar_structure_b as S
+import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True); X, KX, PX, VX, Z, KZ, VZ, PZ, LAB = S.X, S.KX, S.PX, S.VX, S.Z, S.KZ, S.VZ, S.PZ, S.LAB
+plt.rcParams.update({'font.family': 'Noto Sans CJK JP', 'axes.unicode_minus': False, 'font.size': 12, 'axes.spines.top': False, 'axes.spines.right': False, 'axes.edgecolor': '#c2c2c2', 'axes.labelcolor': '#666666', 'xtick.color': '#666666', 'ytick.color': '#666666', 'text.color': '#191919', 'figure.facecolor': '#ffffff', 'axes.facecolor': '#ffffff', 'axes.titlelocation': 'left', 'axes.titlesize': 14, 'axes.titleweight': 'bold'})
+WIN, LOSE, MID, UP, DN = '#257de0', '#f47230', '#a3a29a', '#dc3c3d', '#008a17'; x = np.arange(-59, 61); gr = lambda a: (a.grid(axis='y', color='#e7e7e7', lw=.8), a.set_axisbelow(True))
+def candle(a, K, xs=x, w=.7):
+    o, h, l, c = K.T; col = np.where(c >= o, UP, DN); a.vlines(xs, l, h, color=col, lw=1); a.bar(xs, np.maximum(np.abs(c - o), (h.max() - l.min()) * .002), w, bottom=np.minimum(o, c), color=col, lw=0)
+# 圖1
+fig = plt.figure(figsize=(16, 17)); gs = fig.add_gridspec(3, 2, height_ratios=[1.05, 1, 1], hspace=.33, wspace=.13); a = fig.add_subplot(gs[0, :]); gr(a); xp = np.arange(-60, 1)
+for g, k, n in ((1, MID, '中間 50%'), (0, LOSE, '後 25%（輸家）'), (2, WIN, '前 25%（贏家）')):
+    q = PX[X.g == g] / X.atr[X.g == g].to_numpy()[:, None]; m = np.median(q, 0); a.plot(xp, m, color=k, lw=2.6, label=n)
+    if g != 1: lo, hi = np.quantile(q, [.25, .75], 0); a.fill_between(xp, lo, hi, color=k, alpha=.13, lw=0)
+a.set_title('1. 只看訊號以前：贏家和輸家的走勢幾乎重疊（漲跌幅 ÷ 每日波動；線＝中位數，色帶＝中間一半的股票）'); a.legend(frameon=False, loc='upper left'); a.set_xlabel('訊號前第幾個交易日（0＝訊號日）'); a.set_ylabel('相對訊號日，幾倍日波動'); a.set_xlim(-60, .5)
+for i, (nm, K, m) in enumerate((('2. X1 前 25%', KX, X.g == 2), ('3. X1 後 25%', KX, X.g == 0), ('4. X1 中間 50%', KX, X.g == 1), ('5. 對照：貼高但營收沒創高，前 25%', KZ, Z.g == 2))):
+    a = fig.add_subplot(gs[1 + i // 2, i % 2]); gr(a); D = X if K is KX else Z; candle(a, K[m.to_numpy()].mean(0)); a.axvline(.5, color='#191919', lw=1, ls=(0, (4, 3))); a.axvspan(.5, 60.5, color='#f4f4f2', zorder=0); a.set_ylim(68, 156); a.set_xlim(-60, 61); a.set_title(f'{nm}（{int(m.sum()):,} 筆，60 日平均 {D.r[m].mean():+.0%}）'); a.set_ylabel('訊號日收盤＝100'); a.set_xticks(range(-60, 61, 20)); a.text(2, 151, '訊號後（分組時已知道結果）', color='#666666', fontsize=11)
+fig.suptitle('X1 訊號前後各 60 日的平均 K 線｜奇數代碼、2005～2024-11、1,747 筆', x=.02, y=.985, ha='left', fontsize=19, fontweight='bold'); fig.subplots_adjust(left=.055, right=.985, top=.94, bottom=.035); fig.savefig(OUT / 'X1K線結構_1平均K線.png', dpi=100); plt.close()
+# 圖2
+T = pd.read_pickle(LAB / 'cache/x1_kbar_auc.pkl').iloc[::-1].reset_index(drop=True); ty = pickle.load(open(LAB / 'cache/x1_kbar_types.pkl', 'rb')); fig = plt.figure(figsize=(16, 15)); gs = fig.add_gridspec(2, 2, width_ratios=[1.12, 1], height_ratios=[1.5, 1], wspace=.12, hspace=.25); a = fig.add_subplot(gs[:, 0]); a.axvspan(.45, .55, color='#f1f1ef', zorder=0); a.axvline(.5, color='#191919', lw=1); i = np.arange(len(T)); sg = ((T.下 - .5) * (T.上 - .5) > 0).to_numpy()
+a.hlines(i, T.下, T.上, color=np.where(sg, WIN, '#c9c9c5'), lw=2.2); a.scatter(T.方向AUC, i, s=62, color=np.where(sg, WIN, '#8d8c85'), zorder=3, edgecolor='white', lw=1.4); a.set_yticks(i, T.特徵, color='#191919', fontsize=11.5); a.set_xlim(.36, .64); a.set_ylim(-.8, len(T) - .2); a.set_title('1. 32 個結構特徵分得出贏家、輸家嗎？'); a.set_xlabel('分辨力（0.50＝丟銅板；灰底以外才算有意義）\n點＝估計值，線＝95% 範圍；藍色＝範圍不含 0.50'); a.spines['left'].set_visible(False); a.tick_params(axis='y', length=0)
+a = fig.add_subplot(gs[0, 1]); gr(a); nm = ['型1 急漲', '型2 後段加速', '型3 先漲後盤', '型4 先盤後漲', '型5 一路橫盤']; g = X.g.to_numpy(); j = np.arange(5)
+for o, q, k, l in ((-.19, 2, WIN, '後來是前 25%'), (.19, 0, LOSE, '後來是後 25%')):
+    v = [(g[ty['l'] == t] == q).mean() * 100 for t in range(5)]; a.bar(j + o, v, .36, color=k, label=l); [a.annotate(f'{z:.0f}', (t + o, z), xytext=(0, -16), textcoords='offset points', ha='center', fontsize=12, color='white', fontweight='bold') for t, z in enumerate(v)]
+a.axhline(25, color='#191919', lw=1, ls=(0, (4, 3))); a.text(4.62, 28, '虛線 25＝沒差別', ha='right', fontsize=11, color='#666666'); a.set_xticks(j, [f'{n}\n占 {(ty["l"] == t).mean():.0%}' for t, n in enumerate(nm)], fontsize=11); a.set_ylim(0, 41); a.set_title('2. 訊號前 60 日分 5 種走勢，結果差不多（%）'); a.legend(frameon=False, loc='upper right')
+a = fig.add_subplot(gs[1, 1]); lb = ['下下次營收驚喜（事後）', '下一次營收驚喜（事後）', '訊號當時的營收驚喜', '32 個 K 線特徵一起用']; v = [.641, .598, .543, .496]; a.barh(range(4), np.array(v) - .5, .5, left=.5, color=['#9dc8f7', '#9dc8f7', WIN, '#8d8c85']); a.axvline(.5, color='#191919', lw=1); a.set_yticks(range(4), lb, color='#191919'); [a.text(max(z, .5) + .004, t, f'{z:.2f}', va='center', color='#666666') for t, z in enumerate(v)]; a.set_xlim(.48, .67); a.set_xticks([.5, .55, .6, .65]); a.set_title('3. 比較分得開的是「之後的營收」，不是 K 線'); a.set_xlabel('分辨力（0.50＝丟銅板）；淺藍＝買進時還不知道'); a.spines['left'].set_visible(False); a.tick_params(axis='y', length=0)
+fig.suptitle('訊號前的 K 線結構，能不能事前認出贏家？', x=.02, y=.985, ha='left', fontsize=19, fontweight='bold'); fig.subplots_adjust(left=.165, right=.985, top=.93, bottom=.065); fig.savefig(OUT / 'X1K線結構_2事前分辨力.png', dpi=100); plt.close()
+# 圖3 贏家怎麼漲
+W_ = X[X.g == 2]; KW = KX[(X.g == 2).to_numpy()]; m1 = W_.maec <= -.08; h = ~m1 & (W_.dd >= .15) & (W_.pkr >= 1.5 * W_.r); s = ~m1 & ~h & (W_.r20 >= W_.r / 3); t_ = np.select([m1, h, s], [2, 3, 0], 1); fig, ax = plt.subplots(2, 2, figsize=(16, 11), sharey=True)
+for k, (a, n) in enumerate(zip(ax.ravel(), ('直接上漲', '先盤後漲', '先跌再漲（收盤曾低於買價 8%）', '衝高回落（最高點比最後高 1.5 倍以上）'))): gr(a); K = KW[t_ == k].mean(0); candle(a, K); a.axvline(.5, color='#191919', lw=1, ls=(0, (4, 3))); a.axvspan(.5, 60.5, color='#f4f4f2', zorder=0); a.set_xlim(-60, 61); a.set_xticks(range(-60, 61, 20)); a.set_title(f'{n}：占贏家 {(t_ == k).mean():.0%}（{(t_ == k).sum()} 筆）'); a.set_ylabel('訊號日收盤＝100')
+fig.suptitle('X1 贏家（前 25%）買進後的四種走法｜平均 K 線', x=.02, y=.985, ha='left', fontsize=19, fontweight='bold'); fig.tight_layout(rect=(0, 0, 1, .96), h_pad=2); fig.savefig(OUT / 'X1K線結構_3贏家走法.png', dpi=100); plt.close()
+# 圖4 真實例子
+r = np.random.default_rng(20261229); fig, ax = plt.subplots(4, 3, figsize=(18, 18)); ix = [*r.choice(np.nonzero(X.g == 2)[0], 6, replace=False), *r.choice(np.nonzero(X.g == 0)[0], 6, replace=False)]
+for a, i in zip(ax.ravel(), ix): gr(a); z = X.iloc[i]; candle(a, KX[i], w=.75); lo_, hi_ = KX[i].min(), KX[i].max(); a.set_ylim(lo_ - (hi_ - lo_) * .05, hi_ + (hi_ - lo_) * .05); a.axvline(.5, color='#191919', lw=1.2, ls=(0, (4, 3))); a.axvspan(.5, 60.5, color='#f4f4f2', zorder=0); a.set_xlim(-60, 61); a.set_xticks(range(-60, 61, 30)); a.set_title(f'{z.名}　{z.日}　{z.r:+.0%}', color=WIN if z.g == 2 else LOSE)
+fig.suptitle('真實例子（電腦隨機抽，沒有挑）｜上兩排＝贏家、下兩排＝輸家｜虛線＝訊號日，灰底＝訊號後', x=.02, y=.99, ha='left', fontsize=18, fontweight='bold'); fig.tight_layout(rect=(0, 0, 1, .972), h_pad=2); fig.savefig(OUT / 'X1K線結構_4真實例子.png', dpi=90); plt.close()
+print('四種走法占比', [round((t_ == k).mean(), 3) for k in range(4)]); [print(n, X.名.iloc[i], X.日.iloc[i], round(X.r.iloc[i], 3)) for n, i in zip(['贏'] * 6 + ['輸'] * 6, ix)]
