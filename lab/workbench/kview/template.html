@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>台指期看圖</title>
+<style>
+:root{--bg:#161a21;--pane:#12161c;--bar:#1b2028;--line:#2b323d;--ink:#d8dce3;--mut:#8b94a3;--hov:#262d38;--acc:#4c8dff;--accbg:#1f3357;--up:#ef5350;--dn:#26a37a;--warn:#e0a83a;
+ --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+[data-theme=light]{--bg:#e9ecf1;--pane:#ffffff;--bar:#ffffff;--line:#dde1e8;--ink:#1c222c;--mut:#677183;--hov:#eef1f6;--acc:#1f63e0;--accbg:#dfe9fd;--up:#d93a3a;--dn:#12855f;--warn:#a56f00}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.45 var(--font);display:flex;flex-direction:column;overflow:hidden;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;border-radius:4px;padding:5px 8px;white-space:nowrap}
+button:hover{background:var(--hov)}
+button[aria-pressed=true]{color:var(--acc);background:var(--accbg)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+svg.i{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#top{display:flex;align-items:center;gap:2px;background:var(--bar);border-bottom:1px solid var(--line);padding:3px 8px;overflow-x:auto;scrollbar-width:none;flex:none}
+#top::-webkit-scrollbar{display:none}
+#top .sep{width:1px;height:20px;background:var(--line);margin:0 5px;flex:none}
+#top select{background:var(--bar);border:1px solid var(--line);border-radius:4px;padding:4px 6px;font-weight:600}
+#tfs{display:flex}
+#tfs button{padding:5px 7px}
+#sp{flex:1}
+#mid{flex:1;display:flex;min-height:0}
+#tools{width:42px;flex:none;background:var(--bar);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;overflow-y:auto;scrollbar-width:none}
+#tools button{padding:7px}
+#tools hr{width:24px;border:0;border-top:1px solid var(--line);margin:4px 0}
+#panes{flex:1;min-width:0;display:grid;gap:3px;position:relative}
+#panes[data-l="1"]{grid-template:1fr/1fr}
+#panes[data-l="2"]{grid-template:1fr/1fr 1fr}
+#panes[data-l="2v"]{grid-template:1fr 1fr/1fr}
+#panes[data-l="3"]{grid-template:1fr 1fr/1fr 1fr}
+#panes[data-l="3"] .pane:first-child{grid-row:1/3}
+#panes[data-l="4"]{grid-template:1fr 1fr/1fr 1fr}
+.pane{position:relative;background:var(--pane);min-width:0;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pane.on::after{content:"";position:absolute;inset:0;border:1px solid var(--acc);pointer-events:none}
+#panes[data-l="1"] .pane.on::after{display:none}
+.pane canvas{position:absolute;inset:0;width:100%;height:100%}
+.lg{position:absolute;left:8px;top:6px;right:70px;pointer-events:none;font-size:12px;line-height:1.55}
+.lg>div{width:fit-content;background:color-mix(in srgb,var(--pane) 80%,transparent);border-radius:3px;padding:0 0 0 2px;margin-left:-2px}
+.lg b{font-size:13px}
+.lg span{margin-right:7px;white-space:nowrap;display:inline-block}
+.lg .m{color:var(--mut)}
+#side{width:290px;flex:none;background:var(--bar);border-left:1px solid var(--line);display:none;flex-direction:column}
+#side.open{display:flex}
+#side header{display:flex;align-items:center;justify-content:space-between;padding:8px 6px 8px 12px;border-bottom:1px solid var(--line);font-weight:600}
+#nl{flex:1;overflow:auto;margin:0;padding:0;list-style:none}
+#nl li{padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer;position:relative}
+#nl li:hover{background:var(--hov)}
+#nl .t{color:var(--mut);font-size:12px;padding-right:24px}
+#nl .x{position:absolute;right:4px;top:5px;color:var(--mut);padding:2px 7px}
+#nl .e{color:var(--mut);cursor:default;line-height:1.7}
+#nl .e:hover{background:none}
+#side footer{padding:8px 12px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pri{background:var(--acc);color:#fff}
+.pri:hover{background:var(--acc);filter:brightness(1.1)}
+[data-theme=dark] .pri{color:#0b1220;font-weight:600}
+#bot{display:flex;align-items:center;gap:2px;background:var(--bar);border-top:1px solid var(--line);padding:2px 8px;flex:none;overflow-x:auto;scrollbar-width:none}
+#rng{display:flex;flex:none}
+#bot p{margin:0 0 0 auto;color:var(--mut);font-size:12px;white-space:nowrap;padding-left:14px}
+.pop{position:fixed;z-index:30;background:var(--bar);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.35);padding:10px 12px;display:none;max-height:80vh;overflow:auto}
+.pop.open{display:block}
+.pop label{display:flex;align-items:center;gap:8px;padding:4px 0}
+.pop input[type=number]{width:62px;background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+.pop select{background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:2px 4px}
+.pop h3{margin:8px 0 2px;font-size:12px;color:var(--mut);font-weight:500}
+.pop h3:first-child{margin-top:0}
+.sw{width:12px;height:12px;border-radius:2px;flex:none}
+#rp{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:12;background:var(--bar);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 22px rgba(0,0,0,.35);display:none;align-items:center;gap:2px;padding:4px 6px;max-width:96%;overflow-x:auto}
+#rp.open{display:flex}
+#rp .st{color:var(--mut);padding:0 8px;white-space:nowrap}
+#rp select{background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:3px}
+#sel{position:absolute;right:76px;top:8px;z-index:11;background:var(--bar);border:1px solid var(--line);border-radius:6px;display:none;align-items:center;padding:2px 4px;gap:2px}
+#sel.open{display:flex}
+#sel .c{width:22px;height:22px;padding:4px}
+#sel .c i{display:block;width:14px;height:14px;border-radius:50%}
+#ne{width:260px}
+#ne textarea{width:100%;height:70px;resize:vertical;background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:6px 8px;display:block}
+#ne div{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+#ne .t{margin:0 0 6px;color:var(--mut);font-size:12px;justify-content:flex-start}
+#key{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:var(--bar);border:1px solid var(--line);border-radius:6px;padding:12px 24px;font-size:24px;z-index:40;display:none;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:5px;padding:7px 14px;z-index:50;display:none;max-width:90vw}
+dialog{background:var(--bar);color:var(--ink);border:1px solid var(--line);border-radius:8px;max-width:430px;padding:18px 20px;line-height:1.7}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog h2{margin:0 0 8px;font-size:16px}
+dialog p{margin:0 0 10px}
+dialog table{border-collapse:collapse;width:100%}
+dialog td{padding:3px 0;vertical-align:top}
+dialog td:first-child{color:var(--mut);padding-right:16px;white-space:nowrap}
+dialog .r{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:60;color:var(--mut)}
+@media(max-width:760px){#side{position:absolute;right:0;top:0;bottom:0;z-index:20;width:min(290px,86vw)}#mid{position:relative}#tools{width:38px}.lg{font-size:11px}#bot p{display:none}}
+</style>
+</head>
+<body>
+<div id="top">
+ <select id="ds" aria-label="資料範圍"></select>
+ <div class="sep"></div><div id="tfs" role="group" aria-label="週期"></div>
+ <div class="sep"></div>
+ <button id="bInd" aria-haspopup="true">指標</button>
+ <button id="bLay" aria-haspopup="true">版面</button>
+ <button id="bSty" aria-haspopup="true">顯示</button>
+ <div class="sep"></div>
+ <button id="bGo" aria-haspopup="true">前往日期</button>
+ <button id="bRnd" title="跳到隨機一個交易日，避免只挑印象深的日子看">隨機一天</button>
+ <button id="bRp" aria-pressed="false" title="把後面的K棒遮起來，一根一根往前走">重播</button>
+ <div id="sp"></div>
+ <button id="bNotes" aria-pressed="false">筆記 <span id="nc"></span></button>
+ <button id="bTheme" title="深色／淺色" aria-label="切換深色淺色"><svg class="i" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v13a6.5 6.5 0 0 0 0-13z" fill="currentColor"/></svg></button>
+ <button id="bHelp" aria-label="操作說明" title="操作說明">？</button>
+</div>
+<div id="mid">
+ <div id="tools" role="toolbar" aria-label="畫線工具"></div>
+ <div id="panes" data-l="4"></div>
+ <aside id="side" aria-label="筆記"><header>筆記<button id="nClose" aria-label="關閉筆記">✕</button></header><ul id="nl"></ul>
+  <footer><button class="pri" id="nCopy">全部複製</button><span class="m" style="color:var(--mut);font-size:12px">貼給 Claude 就能接著測</span></footer></aside>
+</div>
+<div id="bot"><span id="rng" role="group" aria-label="顯示範圍"></span><p id="info"></p></div>
+<div class="pop" id="pInd"></div><div class="pop" id="pLay"></div><div class="pop" id="pSty"></div>
+<div class="pop" id="pGo"><label>日期 <input type="date" id="gd" style="background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:3px 6px"></label><label>時間 <input type="time" id="gt" value="08:45" style="background:var(--pane);border:1px solid var(--line);border-radius:4px;padding:3px 6px"></label><button class="pri" id="gb" style="margin-top:6px">前往</button></div>
+<div class="pop" id="ne"><p class="t" id="neT"></p><textarea id="neX" placeholder="看到什麼？例如：急跌後第一根收長下影" aria-label="筆記內容"></textarea><div><button id="neC">取消</button><button class="pri" id="neS">儲存筆記</button></div></div>
+<div id="key"></div><div id="toast" role="status"></div>
+<dialog id="dAll"><h2>打開全日盤 2017/5～2020？</h2><p>這段也包含日盤。看過之後，<b>日盤的新點子就只能用 2021 年以後驗證</b>，2017～2020 不能再當驗證資料。</p><p>如果你現在只想找日盤的靈感，留在 2011～2016 就好；想看夜盤再打開。</p><div class="r"><button id="dNo">先不要</button><button class="pri" id="dYes">打開</button></div></dialog>
+<dialog id="dHelp"><h2>操作說明</h2><table>
+<tr><td>滾輪</td><td>縮放；按住 Shift 滾動＝左右移動</td></tr>
+<tr><td>拖曳圖面</td><td>左右移動</td></tr>
+<tr><td>拖曳右側價格</td><td>上下拉伸；雙擊恢復自動</td></tr>
+<tr><td>點一根K棒</td><td>其他視窗跳到同一時間</td></tr>
+<tr><td>直接打數字</td><td>切週期：打 15 按 Enter＝15分；D、W、M＝日、週、月</td></tr>
+<tr><td>Shift＋點</td><td>量測點數、幅度、根數</td></tr>
+<tr><td>Alt＋T／H／R／N</td><td>趨勢線／水平線／矩形／筆記</td></tr>
+<tr><td>Delete、Ctrl＋Z</td><td>刪除選到的線、復原</td></tr>
+<tr><td>重播中 → 或空白鍵</td><td>往前一根／自動播放</td></tr>
+<tr><td>Esc</td><td>取消目前工具</td></tr></table><div class="r"><button class="pri" id="hOk">知道了</button></div></dialog>
+<div id="load">讀取K棒資料…</div>
+<!--BLOBS-->
+<script>
+/*DATA*/
+'use strict';
+const $=s=>document.querySelector(s),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),KEY='txfview.v1';
+const TFS=[['1','1分',1],['3','3分',3],['5','5分',5],['10','10分',10],['15','15分',15],['30','30分',30],['60','60分',60],['120','2時',120],['240','4時',240],['D','日','D'],['W','週','W'],['M','月','M']];
+const TFN=Object.fromEntries(TFS.map(t=>[t[0],t[1]])),intra=tf=>!'DWM'.includes(tf),ord=tf=>TFS.findIndex(t=>t[0]===tf);
+const WD='日一二三四五六';
+/* ---------- 設定 ---------- */
+const DEF={ds:'day',layout:innerWidth<760?'2v':'4',tfs:['D','60','15','5'],active:0,theme:'dark',adj:false,candle:'solid',swap:false,night:true,settle:true,roll:true,sync:true,magnet:true,okAll:false,
+ ma:[{on:true,t:'SMA',n:5,c:'#e0a83a'},{on:true,t:'SMA',n:20,c:'#4c8dff'},{on:true,t:'SMA',n:60,c:'#b57bee'},{on:false,t:'EMA',n:12,c:'#3fb6c6'},{on:false,t:'SMA',n:200,c:'#e07b9a'}],
+ bb:{on:false,n:20,k:2},vol:true,prev:{on:false},or:{on:false,n:30},pivot:{on:false},sub:'none',rsi:14,kd:9,speed:2,notesOpen:false};
+let P=structuredClone(DEF),draws=[],notes=[],canStore=true;
+try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){P={...P,...j.P};draws=j.draws||[];notes=j.notes||[]}localStorage.setItem(KEY+'.t','1')}catch(e){canStore=false}
+if(!META.some(m=>m.id===P.ds))P.ds='day';
+let svT;const save=()=>{clearTimeout(svT);svT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({P,draws,notes}))}catch(e){canStore=false}},150)};
+let undo=[];const mark=()=>{undo.push(JSON.stringify([draws,notes]));if(undo.length>60)undo.shift()};
+/* ---------- 資料 ---------- */
+const DS={};
+async function load(id){
+ if(DS[id])return DS[id];
+ const m=META.find(x=>x.id===id),el=document.getElementById('blob-'+id),s=atob(el.textContent),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
+ const b=new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),n=m.n;let q=0;
+ const u16=()=>{const r=new Uint16Array(n);for(let i=0;i<n;i++)r[i]=b[q+i]|b[q+n+i]<<8;q+=2*n;return r},i16=()=>new Int16Array(u16().buffer),
+  dt=u16(),dO=i16(),hu=u16(),ld=u16(),dC=i16(),V=new Float64Array(n);for(let i=0;i<n;i++)V[i]=b[q+i]+b[q+n+i]*256+b[q+2*n+i]*65536+b[q+3*n+i]*16777216;
+ const t=new Int32Array(n),O=new Float64Array(n),H=new Float64Array(n),L=new Float64Array(n),C=new Float64Array(n),D=new Uint16Array(n);let tt=m.t0,pc=0;
+ for(let i=0;i<n;i++){tt+=dt[i];t[i]=tt;const o=pc+dO[i],c=o+dC[i];O[i]=o;C[i]=c;H[i]=Math.max(o,c)+hu[i];L[i]=Math.min(o,c)-ld[i];pc=c}
+ const nd=m.days.length;for(let d=0;d<nd;d++)D.fill(d,m.start[d],d+1<nd?m.start[d+1]:n);
+ el.remove();return DS[id]={...m,nd,t,O,H,L,C,V,D,cache:{},P0:m.pre,d0:m.pre};
+}
+let S=null;                       /* 目前資料組 */
+let R=null;                       /* 重播位置（分鐘索引），null＝不重播 */
+const tod=k=>S.t[k]%1440,isNight=k=>{const x=tod(k);return x>=900||x<500};
+const G=k=>P.adj?S.f[S.D[k]]:1;
+function getTF(tf){
+ const key=tf+(P.adj?'a':'r');if(S.cache[key])return S.cache[key];
+ const n0=intra(tf)?S.P0:0,n=S.n,m=intra(tf)?+tf:0,cap=n-n0,s=new Int32Array(cap+1),O=new Float64Array(cap),H=new Float64Array(cap),L=new Float64Array(cap),C=new Float64Array(cap),V=new Float64Array(cap);let j=-1,pk=-1,pd=-1;
+ for(let k=n0;k<n;k++){
+  const d=S.D[k];let kk;
+  if(m){const x=tod(k),ng=x>=900||x<500;let f=ng?(x-900+1440)%1440:x-525;if(m>1)f=Math.min(f,ng?839:299);/* 13:45、05:00 的收盤撮合併入最後一根 */kk=d*4096+(ng?0:2048)+Math.floor(f/m)}
+  else if(d===pd)kk=pk;else{const e=S.days[d];kk=tf==='D'?d:tf==='W'?Math.floor((e+3)/7):(x=>x.getUTCFullYear()*12+x.getUTCMonth())(new Date(e*864e5))}
+  const g=P.adj?S.f[d]:1,h=S.H[k]*g,l=S.L[k]*g;
+  if(kk!==pk){j++;s[j]=k;O[j]=S.O[k]*g;H[j]=h;L[j]=l;V[j]=0;pk=kk}
+  if(h>H[j])H[j]=h;if(l<L[j])L[j]=l;C[j]=S.C[k]*g;V[j]+=S.V[k];pd=d}
+ const nb=j+1;s[nb]=n;const at=k=>{let a=0,b=nb-1;if(k<=s[0])return 0;while(a<b){const c=(a+b+1)>>1;if(s[c]<=k)a=c;else b=c-1}return a};
+ return S.cache[key]={tf,n:nb,s:s.slice(0,nb+1),O:O.slice(0,nb),H:H.slice(0,nb),L:L.slice(0,nb),C:C.slice(0,nb),V:V.slice(0,nb),at};
+}
+/* 重播時最後一根只用到 R 為止的分鐘合成，後面的一律看不到 */
+function ser(tf){
+ const b=getTF(tf);if(R==null)return{b,n:b.n,H:b.H,L:b.L,C:b.C,V:b.V,last:null};
+ const i=b.at(R),s=b.s[i];let h=-1e9,l=1e9,v=0;for(let k=s;k<=R;k++){const g=G(k);h=Math.max(h,S.H[k]*g);l=Math.min(l,S.L[k]*g);v+=S.V[k]}
+ return{b,n:i+1,last:{i,H:h,L:l,C:S.C[Math.max(s,R)]*G(Math.max(s,R)),V:v}};
+}
+const val=(x,k,i)=>x.last&&i===x.last.i?x.last[k]:x.b[k][i];
+/* ---------- 日期 ---------- */
+const pad=x=>String(x).padStart(2,'0'),dstr=e=>{const d=new Date(e*864e5);return`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`},dwd=e=>WD[new Date(e*864e5).getUTCDay()];
+const hm=t=>pad(Math.floor(t%1440/60))+':'+pad(t%60);
+function tlab(tf,k){if(intra(tf)){const e=Math.floor(S.t[k]/1440);return`${dstr(e)} (${dwd(e)}) ${hm(S.t[k])}`}const e=S.days[S.D[k]];return tf==='M'?dstr(e).slice(0,7):dstr(e)+(tf==='D'?` (${dwd(e)})`:' 起')}
+function kAt(ms){let a=0,b=S.n-1;while(a<b){const c=(a+b)>>1;if(S.t[c]<ms)a=c+1;else b=c}return a}
+/* ---------- 多空點：上個月第一個交易日到當日的收盤最高＋最低的中點 ---------- */
+const mon=e=>{const d=new Date(e*864e5);return d.getUTCFullYear()*12+d.getUTCMonth()};
+function pivots(){
+ const key='pv'+(P.adj?'a':'r');if(S.cache[key])return S.cache[key];const b=getTF('D'),r=new Float64Array(b.n).fill(NaN),fst={};
+ for(let d=0;d<b.n;d++){const m=mon(S.days[d]);if(!(m in fst))fst[m]=d;const a=fst[m-1];if(a===undefined||(a===0&&m-1===mon(S.days[0])&&new Date(S.days[0]*864e5).getUTCDate()>7))continue;let h=-1e9,l=1e9;for(let i=a;i<=d;i++){h=Math.max(h,b.C[i]);l=Math.min(l,b.C[i])}r[d]=(h+l)/2}
+ return S.cache[key]=r}
+/* ---------- 指標（只算看得到的範圍＋暖身；都只用到當根為止） ---------- */
+function win(x,i0,i1,w){const a=Math.max(0,i0-w),m=i1-a+1,c=new Float64Array(m);for(let i=0;i<m;i++)c[i]=val(x,'C',a+i);return{a,c,m}}
+function sma(c,n,a){const r=new Float64Array(c.length).fill(NaN);let s=0;for(let i=0;i<c.length;i++){s+=c[i];if(i>=n)s-=c[i-n];if(i>=n-1)r[i]=s/n}return r}
+function ema(c,n){const r=new Float64Array(c.length).fill(NaN),k=2/(n+1);let s=0;for(let i=0;i<c.length;i++){if(i<n){s+=c[i];if(i===n-1)r[i]=s/n}else r[i]=r[i-1]+k*(c[i]-r[i-1])}return r}
+const emaz=(c,n)=>{const r=new Float64Array(c.length),k=2/(n+1);r[0]=c[0];for(let i=1;i<c.length;i++)r[i]=r[i-1]+k*(c[i]-r[i-1]);return r};
+function rsi(c,n){const r=new Float64Array(c.length).fill(NaN);let u=0,d=0;for(let i=1;i<c.length;i++){const q=c[i]-c[i-1],a=Math.max(q,0),b=Math.max(-q,0);if(i<=n){u+=a/n;d+=b/n}else{u=(u*(n-1)+a)/n;d=(d*(n-1)+b)/n}if(i>=n)r[i]=u+d?100*u/(u+d):50}return r}
+/* ---------- 顏色 ---------- */
+let K={};function colors(){const c=getComputedStyle(document.documentElement),g=n=>c.getPropertyValue('--'+n).trim();K={bg:g('pane'),ink:g('ink'),mut:g('mut'),line:g('line'),acc:g('acc'),up:P.swap?g('dn'):g('up'),dn:P.swap?g('up'):g('dn'),warn:g('warn'),grid:P.theme==='dark'?'rgba(140,152,170,.10)':'rgba(60,75,100,.09)',night:P.theme==='dark'?'rgba(110,130,190,.075)':'rgba(70,95,170,.055)',tag:P.theme==='dark'?'#3a4454':'#3b4657'}}
+const PAL=['#4c8dff','#e0a83a','#ef5350','#26a37a','#b57bee'];
+/* ---------- 視窗 ---------- */
+const AX=64,BX=24,FONT='11px "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
+let panes=[],hover=null,tool='cur',pend=null,meas=null,selId=null,hideDraw=false;
+const nice=(r,n)=>{const p=10**Math.floor(Math.log10(r/n));for(const m of[1,2,5,10])if(p*m>=r/n)return Math.max(p*m,1);return p*10};
+class Pane{
+ constructor(i){this.i=i;this.tf=P.tfs[i]||'15';this.w=7;this.right=null;this.y=null;this.el=document.createElement('div');this.el.className='pane';this.el.innerHTML='<canvas></canvas><canvas></canvas><div class="lg"></div>';[this.c1,this.c2]=this.el.querySelectorAll('canvas');this.lg=this.el.querySelector('.lg');this.g=this.c1.getContext('2d');this.o=this.c2.getContext('2d');bind(this)}
+ size(){const r=this.el.getBoundingClientRect(),d=devicePixelRatio||1;this.W=r.width;this.H=r.height;this.d=d;for(const c of[this.c1,this.c2]){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}this.pw=Math.max(60,this.W-AX);const all=this.H-BX;this.sh=P.sub==='none'?0:Math.round(all*.24);this.ph=all-this.sh}
+ x(i){return this.pw-(this.right-i)*this.w}
+ ix(x){return this.right-(this.pw-x)/this.w}
+ Y(p){return this.ph-(p-this.lo)/(this.hi-this.lo)*this.ph}
+ pr(y){return this.lo+(this.ph-y)/this.ph*(this.hi-this.lo)}
+ fix(n){const v=this.pw/this.w;if(this.right==null)this.right=n-1+Math.min(6,v*.1);this.right=clamp(this.right,Math.min(5,n-1),n-1+v*.85)}
+ center(k,f=.55){const b=getTF(this.tf),n=ser(this.tf).n;this.right=b.at(k)+this.pw/this.w*(1-f);this.y=null;this.fix(n)}
+ draw(){
+  if(!this.W||!S)return;const g=this.g,x=ser(this.tf),b=x.b,n=x.n,w=this.w;this.sx=x;this.fix(n);g.setTransform(this.d,0,0,this.d,0,0);g.fillStyle=K.bg;g.fillRect(0,0,this.W,this.H);g.font=FONT;
+  const i0=this.i0=clamp(Math.floor(this.ix(0)),0,n-1),i1=this.i1=clamp(Math.ceil(this.ix(this.pw)),0,n-1),pw=this.pw,ph=this.ph,it=intra(this.tf);
+  let hi=-1e9,lo=1e9,vm=1;for(let i=i0;i<=i1;i++){hi=Math.max(hi,val(x,'H',i));lo=Math.min(lo,val(x,'L',i));vm=Math.max(vm,val(x,'V',i))}
+  const wm=Math.max(400,10*Math.max(...P.ma.filter(m=>m.on).map(m=>m.n),P.bb.on?P.bb.n:0,1)),wi=win(x,i0,i1,wm);this.ov=[];
+  for(const m of P.ma)if(m.on)this.ov.push({l:`${m.t==='EMA'?'EMA':'MA'}${m.n}`,c:m.c,a:wi.a,v:m.t==='EMA'?ema(wi.c,m.n):sma(wi.c,m.n)});
+  if(P.bb.on){const c=wi.c,M=sma(c,P.bb.n),U=M.slice(),D=M.slice();for(let i=P.bb.n-1;i<c.length;i++){let s=0;for(let j=i-P.bb.n+1;j<=i;j++)s+=(c[j]-M[i])**2;s=Math.sqrt(s/P.bb.n)*P.bb.k;U[i]+=s;D[i]-=s}this.ov.push({l:'布林上',c:'#3fb6c6',a:wi.a,v:U},{l:'布林下',c:'#3fb6c6',a:wi.a,v:D})}
+  if(P.pivot.on&&(it||this.tf==='D')){const pv=pivots(),v=new Float64Array(i1-i0+1);for(let i=i0;i<=i1;i++){const d=S.D[b.s[i]];let q=it?(d>0?pv[d-1]*(P.adj?1:1):NaN):pv[d];if(!it&&x.last&&i===x.last.i&&!isNaN(q)){const m=mon(S.days[d]);let h=x.last.C,l=h;for(let e=d-1;e>=0&&mon(S.days[e])>=m-1;e--){h=Math.max(h,b.C[e]);l=Math.min(l,b.C[e])}q=(h+l)/2}v[i-i0]=q}this.ov.push({l:it?'多空點（前一日）':'多空點',c:K.warn,a:i0,v,step:it,dash:1})}
+  if(this.y){[this.lo,this.hi]=this.y}else{if(hi<=lo){hi+=10;lo-=10}const T=clamp((this.lg.offsetHeight||40)+14,30,ph*.3),B=ph*(P.vol?.2:.07),u=(hi-lo)/Math.max(20,ph-T-B);this.hi=hi+u*T;this.lo=lo-u*B}
+  /* 夜盤底色、換日線 */
+  if(it&&P.night){g.fillStyle=K.night;let a=-1;for(let i=i0;i<=i1+1;i++){const ng=i<=i1&&isNight(b.s[i]);if(ng&&a<0)a=i;if(!ng&&a>=0){g.fillRect(this.x(a)-w/2,0,(i-a)*w,ph+this.sh);a=-1}}}
+  /* 價格格線 */
+  const st=nice(this.hi-this.lo,ph/42);g.strokeStyle=K.grid;g.lineWidth=1;g.beginPath();const px=v=>Math.round(v)+.5;for(let p=Math.ceil(this.lo/st)*st;p<this.hi;p+=st){const y=px(this.Y(p));g.moveTo(0,y);g.lineTo(pw,y)}
+  /* 時間刻度：重要的先放，放不下就略過 */
+  const cand=[];for(let i=Math.max(i0,1);i<=i1;i++){const k=b.s[i],q=b.s[i-1],d=S.D[k],e=S.days[d],pe=S.days[S.D[q]];let r=0,l='';
+   if(d!==S.D[q]){const a=dstr(e),z=dstr(pe);if(a.slice(0,4)!==z.slice(0,4)){r=6;l=a.slice(0,4)}else if(a.slice(0,7)!==z.slice(0,7)){r=5;l=+a.slice(5,7)+'月'}else{r=4;l=`${+a.slice(5,7)}/${+a.slice(8)}`}}
+   else if(it){const t=tod(k),u=tod(q);if(Math.floor(t/60)!==Math.floor(u/60)){r=t%180<60?3:2;l=hm(t)}else if(t%30===0||Math.floor(t/30)!==Math.floor(u/30)){r=1;l=hm(t)}}
+   if(r)cand.push([r,i,l])}
+  cand.sort((a,c)=>c[0]-a[0]);const put=[];for(const c of cand){const X=this.x(c[1]);if(X<18||X>pw-18)continue;if(put.every(p=>Math.abs(p[0]-X)>58))put.push([X,c[2],c[0]])}
+  for(const p of put){g.moveTo(px(p[0]),0);g.lineTo(px(p[0]),ph+this.sh)}g.stroke();
+  if(it&&(i1-i0)/w<6000){g.strokeStyle=K.line;g.setLineDash([3,3]);g.beginPath();for(let i=Math.max(1,i0);i<=i1;i++)if(S.D[b.s[i]]!==S.D[b.s[i-1]]){const X=px(this.x(i)-w/2);g.moveTo(X,0);g.lineTo(X,ph)}const dayN=S.D[b.s[i1]]-S.D[b.s[i0]];if(dayN<=pw/24)g.stroke();g.setLineDash([])}
+  g.save();g.beginPath();g.rect(0,0,pw,ph);g.clip();
+  /* 其他小週期視窗目前看的範圍 */
+  const act=panes[P.active];if(act&&act!==this&&act.sx&&ord(act.tf)<ord(this.tf)&&panes.length>1){const k0=act.sx.b.s[act.i0],k1=act.sx.b.s[act.i1],a=this.x(b.at(k0))-w/2,z=this.x(b.at(k1))+w/2;g.fillStyle=P.theme==='dark'?'rgba(76,141,255,.10)':'rgba(31,99,224,.08)';g.fillRect(a,0,Math.max(z-a,3),ph)}
+  /* 成交量 */
+  const bw=Math.max(1,Math.round(w*.72)-(Math.round(w*.72)%2?0:1)),half=(bw-1)/2;
+  if(P.vol){const vh=ph*.17;for(const up of[1,0]){g.fillStyle=(up?K.up:K.dn);g.globalAlpha=.33;for(let i=i0;i<=i1;i++){if((val(x,'C',i)>=b.O[i]?1:0)!==up)continue;const h=val(x,'V',i)/vm*vh;g.fillRect(Math.round(this.x(i))-half,ph-h,bw,h)}}g.globalAlpha=1}
+  /* K棒 */
+  if(P.candle==='line'){g.strokeStyle=K.acc;g.lineWidth=1.5;g.beginPath();for(let i=i0;i<=i1;i++){const X=this.x(i),y=this.Y(val(x,'C',i));i===i0?g.moveTo(X,y):g.lineTo(X,y)}g.stroke()}
+  else for(const up of[1,0]){g.fillStyle=g.strokeStyle=up?K.up:K.dn;g.lineWidth=1;for(let i=i0;i<=i1;i++){const o=b.O[i],c=val(x,'C',i);if((c>=o?1:0)!==up)continue;const X=Math.round(this.x(i)),yh=Math.round(this.Y(val(x,'H',i))),yl=Math.round(this.Y(val(x,'L',i))),yt=Math.round(this.Y(Math.max(o,c))),yb=Math.max(yt+1,Math.round(this.Y(Math.min(o,c))));
+   if(w<2.6){g.fillRect(X,yh,1,Math.max(1,yl-yh));continue}
+   if(P.candle==='hollow'&&up&&bw>=3){g.fillRect(X,yh,1,yt-yh);g.fillRect(X,yb,1,yl-yb);g.strokeRect(X-half+.5,yt+.5,bw-1,Math.max(yb-yt-1,0))}else{g.fillRect(X,yh,1,Math.max(1,yl-yh));g.fillRect(X-half,yt,bw,yb-yt)}}}
+  /* 昨高昨低昨收、開盤區間 */
+  if(it){const dA=S.D[b.s[i0]],dB=S.D[b.s[i1]],D=getTF('D');let lab=false;const seg=(a,z,p,c,l,dash)=>{const y=px(this.Y(p));g.strokeStyle=c;g.lineWidth=1;g.setLineDash(dash||[]);g.beginPath();g.moveTo(a,y);g.lineTo(z,y);g.stroke();g.setLineDash([]);if(lab&&z-a>40){g.fillStyle=c;g.fillText(l,Math.max(a,2)+3,y-4)}};
+   if(dB-dA<=45)for(let d=dA;d<=dB;d++){lab=d===dB;const s0=S.start[d],s1=(d+1<S.nd?S.start[d+1]:S.n)-1,a=this.x(b.at(s0))-w/2,z=this.x(Math.min(b.at(s1),n-1))+w/2;
+    if(P.prev.on&&d>S.d0){const q=P.adj?1:1;seg(a,z,D.H[d-1],K.up,'昨高',[5,3]);seg(a,z,D.L[d-1],K.dn,'昨低',[5,3]);seg(a,z,D.C[d-1],K.mut,'昨收',[2,3])}
+    if(P.or.on&&+this.tf<=P.or.n){let k=s0;while(k<=s1&&isNight(k))k++;let h=-1e9,l=1e9;const kb=k;while(k<=s1&&tod(k)<525+P.or.n){h=Math.max(h,S.H[k]);l=Math.min(l,S.L[k]);k++}if(k>kb&&k<=s1&&(R==null||R>=k-1)){const q=G(kb),a2=this.x(b.at(k-1))+w/2;seg(a2,z,h*q,K.acc,`前${P.or.n}分高`);seg(a2,z,l*q,K.acc,`前${P.or.n}分低`)}}}}
+  /* 均線類 */
+  for(const v of this.ov){g.strokeStyle=v.c;g.lineWidth=1.3;g.setLineDash(v.dash?[6,3]:[]);g.beginPath();let on=0,py=0;for(let i=i0;i<=i1;i++){const q=v.v[i-v.a];if(isNaN(q)){on=0;continue}const X=this.x(i),y=this.Y(q);if(!on)g.moveTo(X,y);else{if(v.step&&y!==py)g.lineTo(X-w/2,py),g.lineTo(X-w/2,y);g.lineTo(X,y)}on=1;py=y}g.stroke();g.setLineDash([])}
+  /* 結算、換月 */
+  if((P.settle||P.roll)&&(it||this.tf==='D')){const dA=S.D[b.s[i0]],dB=S.D[b.s[i1]];let lx=-99;g.textAlign='center';for(let d=Math.max(dA,1);d<=dB;d++){const f=S.flag[d],r=S.con[d]!==S.con[d-1];const l=P.settle&&(f&1)?'月結':P.settle&&(f&2)?'週結':P.roll&&r&&!(f&1)?'換月':'';if(!l)continue;const s1=(d+1<S.nd?S.start[d+1]:S.n)-1,k=S.start[d];if(R!=null&&k>R)break;let q=k;if(it)while(q<s1&&isNight(q))q++;const X=this.x(b.at(q));if(X-lx<30||X<0)continue;if(l==='週結'&&(dB-dA)>pw/12)continue;lx=X;g.fillStyle=l==='月結'?K.warn:K.mut;g.fillText(l,X,ph-5);g.fillRect(X-.5,ph-3,1,3)}g.textAlign='left'}
+  if(!hideDraw)for(const d of draws)if(d.ds===S.id)this.shape(g,d,d.id===selId);
+  if(!hideDraw)for(const m of notes)if(m.ds===S.id){const k=kAt(m.t);if(k<S.P0&&it||R!=null&&k>R)continue;const X=this.x(b.at(k)),i=b.at(k);if(X<-10||X>pw+10)continue;const y=this.Y(val(x,'H',i))-9;g.fillStyle=K.warn;g.beginPath();g.moveTo(X,y+5);g.lineTo(X-5,y-3);g.lineTo(X+5,y-3);g.fill()}
+  /* 最後價 */
+  const lc=val(x,'C',n-1),lu=lc>=b.O[n-1],ly=this.Y(lc);if(ly>0&&ly<ph){g.strokeStyle=lu?K.up:K.dn;g.setLineDash([1,3]);g.beginPath();g.moveTo(0,px(ly));g.lineTo(pw,px(ly));g.stroke();g.setLineDash([])}
+  g.restore();
+  /* 副圖 */
+  if(this.sh)this.sub(g,x,i0,i1);
+  /* 軸 */
+  g.strokeStyle=K.line;g.beginPath();g.moveTo(pw+.5,0);g.lineTo(pw+.5,this.H);g.moveTo(0,ph+this.sh+.5);g.lineTo(this.W,ph+this.sh+.5);g.stroke();g.fillStyle=K.mut;g.textBaseline='middle';
+  for(let p=Math.ceil(this.lo/st)*st;p<this.hi;p+=st){const y=this.Y(p);if(y>8&&y<ph-6)g.fillText(fmt(p),pw+7,y)}
+  g.textAlign='center';for(const p of put){g.fillStyle=p[2]>=4?K.ink:K.mut;g.fillText(p[1],p[0],this.H-BX/2+1)}g.textAlign='left';
+  if(ly>0&&ly<ph)tag(g,pw,ly,fmt(lc),lu?K.up:K.dn,'#fff');g.textBaseline='alphabetic';this.over()
+ }
+ sub(g,x,i0,i1){
+  const top=this.ph,h=this.sh,pw=this.pw,W=win(x,i0,i1,500),c=W.c;let L=[],lo=0,hi=100,gl=[20,80],hist=null;
+  if(P.sub==='rsi'){L=[{l:`RSI${P.rsi}`,c:'#b57bee',v:rsi(c,P.rsi)}];gl=[30,70]}
+  if(P.sub==='kd'){const n=P.kd,kk=new Float64Array(c.length).fill(NaN),dd=kk.slice();let a=50,b=50;for(let i=0;i<c.length;i++){const q=W.a+i;if(q<n-1)continue;let hh=-1e9,ll=1e9;for(let j=q-n+1;j<=q;j++){hh=Math.max(hh,val(x,'H',j));ll=Math.min(ll,val(x,'L',j))}const r=hh>ll?100*(c[i]-ll)/(hh-ll):50;a=a*2/3+r/3;b=b*2/3+a/3;kk[i]=a;dd[i]=b}L=[{l:'K',c:'#4c8dff',v:kk},{l:'D',c:'#e0a83a',v:dd}]}
+  if(P.sub==='macd'){const a=emaz(c,12),b=emaz(c,26),m=a.map((v,i)=>v-b[i]),s=emaz(m,9);hist=m.map((v,i)=>v-s[i]);L=[{l:'DIF',c:'#4c8dff',v:m},{l:'MACD',c:'#e0a83a',v:s}];let z=1e-9;for(let i=i0;i<=i1;i++)z=Math.max(z,Math.abs(m[i-W.a]),Math.abs(s[i-W.a]),Math.abs(hist[i-W.a]));lo=-z;hi=z;gl=[0]}
+  this.sv={a:W.a,L};const Y=v=>top+4+(hi-v)/(hi-lo)*(h-8);g.strokeStyle=K.line;g.lineWidth=1;g.beginPath();g.moveTo(0,top+.5);g.lineTo(this.W,top+.5);g.stroke();g.save();g.beginPath();g.rect(0,top,pw,h);g.clip();
+  g.strokeStyle=K.line;g.setLineDash([3,3]);g.beginPath();for(const v of gl){g.moveTo(0,Math.round(Y(v))+.5);g.lineTo(pw,Math.round(Y(v))+.5)}g.stroke();g.setLineDash([]);
+  if(hist){const bw=Math.max(1,this.w*.6);for(let i=i0;i<=i1;i++){const v=hist[i-W.a];g.globalAlpha=.5;g.fillStyle=v>=0?K.up:K.dn;const y=Y(v),z=Y(0);g.fillRect(this.x(i)-bw/2,Math.min(y,z),bw,Math.abs(y-z))}g.globalAlpha=1}
+  for(const l of L){g.strokeStyle=l.c;g.lineWidth=1.3;g.beginPath();let on=0;for(let i=i0;i<=i1;i++){const v=l.v[i-W.a];if(isNaN(v))continue;on?g.lineTo(this.x(i),Y(v)):g.moveTo(this.x(i),Y(v));on=1}g.stroke()}
+  g.restore();g.fillStyle=K.mut;g.textBaseline='middle';for(const v of gl)g.fillText(String(v),pw+7,Y(v))}
+ /* 畫線 */
+ pt(a){const k=kAt(a.t),b=getTF(this.tf);return[this.x(b.at(k)),this.Y(a.p*G(k)),k]}
+ shape(g,d,sel){
+  const q=d.a.map(a=>this.pt(a));if(R!=null&&q.some(v=>v[2]>R))return;const pw=this.pw,[x1,y1]=q[0],[x2,y2]=q[1]||q[0];g.strokeStyle=g.fillStyle=d.c;g.lineWidth=sel?2.2:1.5;g.beginPath();
+  if(d.k==='h'){g.moveTo(0,y1);g.lineTo(pw,y1);g.stroke();g.fillText(fmt(d.a[0].p*G(q[0][2])),4,y1-4)}
+  else if(d.k==='t'){g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+  else if(d.k==='r'){g.globalAlpha=.13;g.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));g.globalAlpha=1;g.strokeRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1))}
+  else if(d.k==='f'){const xa=Math.min(x1,x2),xb=Math.max(x1,x2,xa+60);for(const l of[0,.236,.382,.5,.618,.786,1]){const y=y2+(y1-y2)*l;g.globalAlpha=l===0||l===1||l===.5?1:.7;g.beginPath();g.moveTo(xa,y);g.lineTo(xb,y);g.stroke();g.fillText(`${l}  ${fmt(this.pr(y))}`,xa+3,y-3)}g.globalAlpha=1}
+  if(sel){g.fillStyle=K.bg;g.lineWidth=1.5;for(const v of d.k==='h'?[[Math.min(pw-30,Math.max(30,x1)),y1]]:q){g.beginPath();g.arc(v[0],v[1],4.5,0,7);g.fill();g.stroke()}}}
+ hit(X,Y){for(let j=draws.length-1;j>=0;j--){const d=draws[j];if(d.ds!==S.id||hideDraw)continue;const q=d.a.map(a=>this.pt(a));if(R!=null&&q.some(v=>v[2]>R))continue;const[a,b]=[q[0],q[1]||q[0]];
+  if(d.k!=='h')for(let i=0;i<q.length;i++)if(Math.hypot(q[i][0]-X,q[i][1]-Y)<9)return{d,h:i};
+  if(d.k==='h'&&Math.abs(a[1]-Y)<6)return{d,h:0};
+  if(d.k==='t'){const L=(b[0]-a[0])**2+(b[1]-a[1])**2||1,t=clamp(((X-a[0])*(b[0]-a[0])+(Y-a[1])*(b[1]-a[1]))/L,0,1);if(Math.hypot(a[0]+t*(b[0]-a[0])-X,a[1]+t*(b[1]-a[1])-Y)<6)return{d,h:-1}}
+  if(d.k==='r'||d.k==='f'){const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);if(X>x0-5&&X<x1+5&&Y>y0-5&&Y<y1+5&&(d.k==='f'?[0,.236,.382,.5,.618,.786,1].some(l=>Math.abs(b[1]+(a[1]-b[1])*l-Y)<4):Math.min(X-x0,x1-X,Y-y0,y1-Y)<6))return{d,h:-1}}}return null}
+ /* 螢幕座標 → 錨點（吸附K棒高低開收；高低點會對到真正發生的那一分鐘） */
+ anchor(X,Y,mag=P.magnet){const x=this.sx,i=clamp(Math.round(this.ix(X)),0,x.n-1),b=x.b;let k=b.s[i],p=this.pr(Y);const e=Math.min(b.s[i+1]-1,R??1e9);if(mag){let best=11;for(const n of['H','L','O','C']){const v=n==='O'?b.O[i]:val(x,n,i),q=Math.abs(this.Y(v)-Y);if(q<best){best=q;p=v;if(n==='C')k=e;else if(n==='O')k=b.s[i];else{const A=S[n];for(let j=b.s[i];j<=e;j++)if(Math.abs(A[j]*G(j)-v)<1e-6){k=j;break}}}}}return{t:S.t[k],p:Math.round(p/G(k))}}
+ /* 上層：十字線、量測、進行中的線 */
+ over(){
+  const g=this.o,pw=this.pw,x=this.sx;if(!x)return;g.setTransform(this.d,0,0,this.d,0,0);g.clearRect(0,0,this.W,this.H);g.font=FONT;const mine=hover&&hover.pane===this;
+  if(pend&&pend.pane===this&&pend.b)this.shape(g,{k:pend.k,a:[pend.a,pend.b],c:PAL[0]},false);
+  if(meas&&meas.pane===this)this.measure(g);
+  let hi=null;if(hover&&hover.k!=null){const i=clamp(x.b.at(hover.k),0,x.n-1);hi=i;const X=Math.round(mine&&hover.free!=null?hover.free:this.x(i))+.5;g.strokeStyle=K.mut;g.lineWidth=1;g.setLineDash([4,4]);g.beginPath();if(X>=0&&X<=pw){g.moveTo(X,0);g.lineTo(X,this.ph+this.sh)}const y=mine?hover.y:this.Y(hover.p);if(y>0&&y<(mine?this.ph+this.sh:this.ph)&&(mine||P.sync)){g.moveTo(0,Math.round(y)+.5);g.lineTo(pw,Math.round(y)+.5)}g.stroke();g.setLineDash([]);
+   g.textBaseline='middle';if(y>0&&y<this.ph)tag(g,pw,y,fmt(this.pr(y)),K.tag,'#fff');if(X>=0&&X<=pw){const s=tlab(this.tf,x.b.s[i]),tw=g.measureText(s).width+14,l=clamp(X-tw/2,0,pw-tw);g.fillStyle=K.tag;g.fillRect(l,this.H-BX+1,tw,BX-1);g.fillStyle='#fff';g.fillText(s,l+7,this.H-BX/2+1)}g.textBaseline='alphabetic'}
+  this.legend(hi??this.i1)}
+ measure(g){const m=meas,x=this.sx,[x1,y1]=this.pt(m.a),[x2,y2]=this.pt(m.b||m.a),ka=kAt(m.a.t),kb=kAt((m.b||m.a).t),pa=m.a.p*G(ka),pb=(m.b||m.a).p*G(kb),up=pb>=pa,c=up?K.up:K.dn;g.fillStyle=c;g.globalAlpha=.14;g.fillRect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));g.globalAlpha=1;g.strokeStyle=c;g.lineWidth=1.2;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y1);g.moveTo(x2,y1);g.lineTo(x2,y2);g.stroke();
+  const n=x.b.at(kb)-x.b.at(ka),l=[`${up?'+':'−'}${fmt(Math.abs(pb-pa))} 點（${up?'+':'−'}${Math.abs((pb/pa-1)*100).toFixed(2)}%）`,`${n} 根`+(intra(this.tf)?(S.D[kb]!==S.D[ka]?`，跨 ${Math.abs(S.D[kb]-S.D[ka])} 個交易日`:''):'')],tw=Math.max(...l.map(s=>g.measureText(s).width))+16,X=clamp((x1+x2)/2-tw/2,0,this.pw-tw),Y=clamp(up?Math.min(y1,y2)-42:Math.max(y1,y2)+8,0,this.ph-36);g.fillStyle=c;g.fillRect(X,Y,tw,34);g.fillStyle='#fff';g.fillText(l[0],X+8,Y+14);g.fillText(l[1],X+8,Y+28)}
+ legend(i){const x=this.sx,b=x.b,o=b.O[i],c=val(x,'C',i),pc=i?val(x,'C',i-1):o,q=c-pc,col=c>=o?'var(--'+(P.swap?'dn':'up')+')':'var(--'+(P.swap?'up':'dn')+')',v=n=>`<span><i class="m" style="font-style:normal">${n[0]}</i> <i style="font-style:normal;color:${col}">${n[1]}</i></span>`;
+  let h=`<div><span><b>${TFN[this.tf]}</b></span><span class="m">${S.con[S.D[b.s[i]]]}</span>`+[['開',fmt(o)],['高',fmt(val(x,'H',i))],['低',fmt(val(x,'L',i))],['收',fmt(c)]].map(v).join('')+`<span style="color:${q>=0?'var(--'+(P.swap?'dn':'up')+')':'var(--'+(P.swap?'up':'dn')+')'}">${q>=0?'+':'−'}${fmt(Math.abs(q))}（${q>=0?'+':'−'}${Math.abs(pc?q/pc*100:0).toFixed(2)}%）</span>`+(P.vol?`<span class="m">量 ${Math.round(val(x,'V',i)).toLocaleString()}</span>`:'')+'</div>';
+  const L=[...this.ov.map(a=>[a.l,a.c,a.v[i-a.a],0]),...(this.sh&&this.sv?this.sv.L.map(a=>[a.l,a.c,a.v[i-this.sv.a],1]):[])];if(L.length)h+='<div>'+L.map(a=>a[2]===undefined||isNaN(a[2])?'':`<span style="color:${a[1]}">${a[0]} ${a[3]?a[2].toFixed(1):fmt(a[2])}</span>`).join('')+'</div>';
+  if(h!==this.lh)this.lg.innerHTML=this.lh=h}
+}
+const fmt=v=>Math.abs(v)>=1000||Math.abs(v-Math.round(v))<.05?Math.round(v).toLocaleString('en-US'):v.toFixed(1);
+function tag(g,x,y,s,bg,fg){g.fillStyle=bg;g.fillRect(x+1,y-9,AX-1,18);g.fillStyle=fg;g.fillText(s,x+7,y+1)}
+let raf=0;const redraw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;const a=panes[P.active];if(a)a.draw();for(const p of panes)if(p!==a)p.draw()})},overs=()=>panes.forEach(p=>p.over());
+/* ---------- 滑鼠與觸控 ---------- */
+function bind(p){
+ const el=p.el,pts=new Map();let dn=null,pin=null,lastTap=0;const xy=e=>{const r=el.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+ const setHover=(X,Y)=>{if(!p.sx)return;if(X>p.pw||Y>p.ph+p.sh){hover=null;overs();return}const i=clamp(Math.round(p.ix(X)),0,p.sx.n-1);hover={pane:p,k:p.sx.b.s[i],p:p.pr(Y),y:Y};overs()};
+ el.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;closePops();const[X,Y]=xy(e);try{el.setPointerCapture(e.pointerId)}catch(_){}pts.set(e.pointerId,[X,Y]);setActive(p.i);
+  if(pts.size===2){const[a,b]=[...pts.values()];pin={d:Math.hypot(a[0]-b[0],a[1]-b[1]),w:p.w,c:p.ix((a[0]+b[0])/2),x:(a[0]+b[0])/2};dn=null;return}
+  const z=X>p.pw?'y':Y>p.ph+p.sh?'x':'c';dn={X,Y,z,right:p.right,w:p.w,lo:p.lo,hi:p.hi,mv:false};
+  if(z!=='c')return;
+  if(rpPick||tool==='n')return;
+  if(e.shiftKey||tool==='m'){if(meas&&!meas.done&&meas.pane===p){meas.b=p.anchor(X,Y);meas.done=true;setTool('cur');overs();dn.z='none';return}meas={pane:p,a:p.anchor(X,Y),b:null};dn.z='meas';overs();return}
+  if('thrf'.includes(tool)){const a=p.anchor(X,Y);if(tool==='h'){add({k:'h',a:[a]});dn.z='none';return}if(pend&&pend.pane===p){finish(p,a);dn.z='none'}else{pend={pane:p,k:tool,a,b:a};dn.z='new'}return}
+  if(meas){meas=null;overs()}
+  const h=p.hit(X,Y);if(h){selId=h.d.id;mark();dn.z='edit';dn.h=h;dn.o=structuredClone(h.d.a);dn.k0=p.ix(X);dn.p0=p.pr(Y);selBar();redraw()}else if(selId!=null){selId=null;selBar();redraw()}
+ });
+ el.addEventListener('pointermove',e=>{
+  const[X,Y]=xy(e);if(pts.has(e.pointerId))pts.set(e.pointerId,[X,Y]);
+  if(pin&&pts.size===2){const[a,b]=[...pts.values()];p.w=clamp(pin.w*Math.hypot(a[0]-b[0],a[1]-b[1])/pin.d,.4,60);p.right=pin.c+(p.pw-(a[0]+b[0])/2)/p.w;redraw();return}
+  if(!dn){el.style.cursor=X>p.pw?'ns-resize':Y>p.ph+p.sh?'ew-resize':(tool==='cur'&&!rpPick&&p.sx&&p.hit(X,Y))?'pointer':'crosshair';if(pend&&pend.pane===p)pend.b=p.anchor(X,Y);if(meas&&!meas.done&&meas.pane===p)meas.b=p.anchor(X,Y);setHover(X,Y);return}
+  if(Math.hypot(X-dn.X,Y-dn.Y)>4)dn.mv=true;if(!dn.mv)return;
+  if(dn.z==='c'){p.right=dn.right-(X-dn.X)/p.w;if(p.y){const q=(Y-dn.Y)/p.ph*(dn.hi-dn.lo);p.y=[dn.lo+q,dn.hi+q]}redraw();if(e.pointerType==='mouse')setHover(X,Y)}
+  else if(dn.z==='y'){const m=(dn.lo+dn.hi)/2,f=Math.exp((Y-dn.Y)/160),h=(dn.hi-dn.lo)/2*f;p.y=[m-h,m+h];redraw()}
+  else if(dn.z==='x'){p.w=clamp(dn.w*Math.exp((dn.X-X)/-200),.4,60);redraw()}
+  else if(dn.z==='new'){pend.b=p.anchor(X,Y);setHover(X,Y)}
+  else if(dn.z==='meas'){meas.b=p.anchor(X,Y);setHover(X,Y)}
+  else if(dn.z==='edit'){const d=dn.h.d;if(d.k==='h')d.a=[{...p.anchor(X,Y),t:d.a[0].t}],d.a[0].p=p.anchor(X,Y).p;else if(dn.h.h>=0)d.a[dn.h.h]=p.anchor(X,Y);else{const di=Math.round(p.ix(X)-dn.k0),dp=p.pr(Y)-dn.p0,b=p.sx.b;d.a=dn.o.map(a=>{const k=kAt(a.t),i=clamp(b.at(k)+di,0,p.sx.n-1),k2=b.s[i];return{t:S.t[k2],p:(a.p*G(k)+dp)/G(k2)}})}redraw()}
+ });
+ const up=e=>{
+  const[X,Y]=xy(e);pts.delete(e.pointerId);if(pin){if(!pts.size)pin=null;dn=null;return}if(!dn)return;const D=dn;dn=null;
+  if(D.z==='new'&&D.mv){finish(p,p.anchor(X,Y));return}if(D.z==='meas'&&D.mv){meas.done=true;setTool('cur');return}if(D.z==='edit'){D.mv?save():undo.pop();return}
+  if(D.mv||e.type==='pointercancel')return;
+  if(D.z==='y'){const n=Date.now();if(n-lastTap<400){p.y=null;redraw()}lastTap=n;return}
+  if(D.z!=='c')return;const i=clamp(Math.round(p.ix(X)),0,p.sx.n-1),b=p.sx.b,k=b.s[i];
+  if(rpPick){rpPick=false;startReplay(b.s[i+1]-1);return}
+  if(tool==='n'){noteAt(p,i,e.clientX,e.clientY,Y);return}
+  setHover(X,Y);if(P.sync){for(const q of panes)if(q!==p){q.center(Math.max(k,intra(q.tf)?S.P0:0));}redraw()}
+ };
+ el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);el.addEventListener('pointerleave',()=>{if(!dn){hover=null;overs()}});
+ el.addEventListener('wheel',e=>{e.preventDefault();const[X,Y]=xy(e);setActive(p.i);const f=e.deltaMode===1?16:1;if(X>p.pw){const m=(p.lo+p.hi)/2,h=(p.hi-p.lo)/2*Math.exp(e.deltaY*f*.0012);p.y=[m-h,m+h];redraw();return}
+  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)){p.right+=(e.deltaX||e.deltaY)*f/p.w}else{const at=e.ctrlKey?X:Math.min(X,p.x(p.sx.n-1)),c=p.ix(at);p.w=clamp(p.w*Math.exp(-e.deltaY*f*.0014),.4,60);p.right=c+(p.pw-at)/p.w}redraw();requestAnimationFrame(()=>setHover(X,Y))},{passive:false});
+}
+/* ---------- 畫線管理 ---------- */
+const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+function add(d){mark();const x={id:nid(),ds:S.id,c:PAL[0],...d};draws.push(x);selId=x.id;selBar();setTool('cur');save();redraw()}
+function finish(p,b){const q=pend;pend=null;if(q.a.t===b.t&&Math.abs(q.a.p-b.p)<1e-9){setTool('cur');overs();return}add({k:q.k,a:[q.a,b]})}
+function del(){if(selId==null)return;mark();draws=draws.filter(d=>d.id!==selId);selId=null;selBar();save();redraw()}
+const TOOLS=[['cur','游標','<path d="M10 3v5M10 12v5M3 10h5M12 10h5"/>'],['t','趨勢線（Alt+T）','<path d="M4.5 15.5l11-11"/><circle cx="4" cy="16" r="1.6"/><circle cx="16" cy="4" r="1.6"/>'],['h','水平線（Alt+H）','<path d="M2 10h5.5M12.5 10H18"/><circle cx="10" cy="10" r="1.8"/>'],['r','矩形（Alt+R）','<rect x="3.5" y="5.5" width="13" height="9"/>'],['f','斐波那契回撤','<path d="M3 4h14M3 8h14M3 12h14M3 16h14"/>'],['m','量測（Shift+點）','<path d="M3 13L13 3l4 4L7 17zM6 10l2 2M9 7l2 2M11.5 4.5l1.5 1.5"/>'],['n','寫筆記（Alt+N）','<path d="M4 4h12v9H9l-3.5 3.5V13H4z"/>']];
+const EX=[['mag','吸附K棒高低點','<path d="M5 3v7a5 5 0 0 0 10 0V3M5 6h3M12 6h3M8 3v7a2 2 0 0 0 4 0V3M5 3h3M12 3h3"/>'],['hide','隱藏畫線與筆記','<path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5z"/><circle cx="10" cy="10" r="2.2"/>'],['undo','復原（Ctrl+Z）','<path d="M7 5L3.5 8.5 7 12M4 8.5h8a4 4 0 0 1 0 8H8"/>'],['clr','清除這段資料的所有畫線','<path d="M4 6h12M8 6V4h4v2M5.5 6l.7 10.5h7.6L14.5 6M8.5 9v5M11.5 9v5"/>']];
+function toolUI(){const el=$('#tools');el.innerHTML=TOOLS.map(t=>`<button data-t="${t[0]}" title="${t[1]}" aria-label="${t[1]}"><svg class="i" viewBox="0 0 20 20">${t[2]}</svg></button>`).join('')+'<hr>'+EX.map(t=>`<button data-x="${t[0]}" title="${t[1]}" aria-label="${t[1]}"><svg class="i" viewBox="0 0 20 20">${t[2]}</svg></button>`).join('');
+ el.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t)setTool(b.dataset.t);const x=b.dataset.x;if(x==='mag'){P.magnet=!P.magnet;save()}if(x==='hide'){hideDraw=!hideDraw;redraw()}if(x==='undo')doUndo();if(x==='clr'){const n=draws.filter(d=>d.ds===S.id).length;if(n){mark();draws=draws.filter(d=>d.ds!==S.id);selId=null;selBar();save();redraw();toast(`清掉 ${n} 條線，按復原可以救回`)}else toast('這段資料沒有畫線')}toolState()};toolState()}
+function toolState(){document.querySelectorAll('#tools [data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===tool));$('#tools [data-x=mag]').setAttribute('aria-pressed',P.magnet);$('#tools [data-x=hide]').setAttribute('aria-pressed',hideDraw)}
+function setTool(t){tool=t;pend=null;if(t!=='cur'){selId=null;selBar()}toolState();overs()}
+function doUndo(){const j=undo.pop();if(!j){toast('沒有可以復原的動作');return}[draws,notes]=JSON.parse(j);selId=null;selBar();save();noteUI();redraw()}
+function selBar(){let el=$('#sel');if(!el){el=document.createElement('div');el.id='sel';$('#panes').append(el)}const d=draws.find(x=>x.id===selId);el.className=d?'open':'';if(!d)return;const p=panes[P.active];if(p){el.style.left='';el.style.right=($('#panes').clientWidth-p.el.offsetLeft-p.el.offsetWidth+AX+10)+'px';el.style.top=(p.el.offsetTop+8)+'px'}
+ el.innerHTML=PAL.map(c=>`<button class="c" data-c="${c}" aria-label="換顏色"><i style="background:${c}"></i></button>`).join('')+'<button data-del>刪除</button>';el.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c){d.c=b.dataset.c;save();redraw()}else del()}}
+/* ---------- 筆記 ---------- */
+let nd=null;
+function noteAt(p,i,cx,cy,Y){const x=p.sx,b=x.b,e=Math.min(b.s[i+1]-1,R??1e9);nd={id:nid(),ds:S.id,tf:p.tf,t:S.t[b.s[i]],lab:tlab(p.tf,b.s[i]),con:S.con[S.D[b.s[i]]],o:[b.O[i],val(x,'H',i),val(x,'L',i),val(x,'C',i)].map(v=>Math.round(v)),adj:P.adj,blind:R!=null&&e===R};$('#neT').textContent=`${TFN[p.tf]}　${nd.lab}`;$('#neX').value='';const el=$('#ne');el.classList.add('open');el.style.left=clamp(cx+12,6,innerWidth-275)+'px';el.style.top=clamp(cy-30,6,innerHeight-190)+'px';$('#neX').focus()}
+$('#neS').onclick=()=>{const t=$('#neX').value.trim();if(!t){$('#neX').focus();return}mark();notes.push({...nd,x:t,at:new Date().toLocaleString('sv').slice(0,16)});$('#ne').classList.remove('open');setTool('cur');P.notesOpen=true;save();noteUI();redraw();panesResize()};
+$('#neC').onclick=()=>{$('#ne').classList.remove('open');setTool('cur')};
+$('#neX').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('#neS').click();e.stopPropagation();if(e.key==='Escape')$('#neC').click()};
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function noteUI(){$('#nc').textContent=notes.length||'';$('#side').classList.toggle('open',P.notesOpen);$('#bNotes').setAttribute('aria-pressed',P.notesOpen);
+ $('#nl').innerHTML=notes.length?notes.map(m=>`<li data-id="${m.id}" tabindex="0"><div class="t">${TFN[m.tf]}　${m.lab}${m.blind?'　重播中寫的':''}</div>${esc(m.x)}<button class="x" aria-label="刪除這則筆記">✕</button></li>`).slice().reverse().join(''):`<li class="e">還沒有筆記。按左邊的對話框圖示，再點一根K棒，就能記下你看到的現象。${canStore?'':'<br><br>這個視窗無法保存筆記，關閉前請先按「全部複製」。'}</li>`}
+$('#nl').onclick=async e=>{const li=e.target.closest('li[data-id]');if(!li)return;const m=notes.find(x=>x.id===li.dataset.id);if(e.target.closest('.x')){mark();notes=notes.filter(x=>x!==m);save();noteUI();redraw();toast('已刪除，按復原可以救回');return}
+ if(m.ds!==S.id)await switchDS(m.ds);const k=kAt(m.t);if(R!=null&&k>R){toast('這則筆記在重播位置之後，先離開重播再看');return}panes.forEach(p=>p.center(k));redraw()};
+$('#nCopy').onclick=async()=>{if(!notes.length){toast('還沒有筆記可以複製');return}
+ const s=`台指期看圖筆記（${notes.length} 則；${P.okAll?'已看過全日盤 2017/5～2020':'只看過日盤 2011～2016'}）\n`+notes.map((m,i)=>`${i+1}. [${META.find(q=>q.id===m.ds).name}] ${TFN[m.tf]}K ${m.lab}，合約 ${m.con}，開${m.o[0]} 高${m.o[1]} 低${m.o[2]} 收${m.o[3]}${m.adj?'（換月還原價）':''}${m.blind?'，重播中寫的（當時看不到後面）':'，看得到後面走勢時寫的'}\n   ${m.x}`).join('\n');
+ let ok=false;try{await navigator.clipboard.writeText(s);ok=true}catch(e){const t=document.createElement('textarea');t.value=s;document.body.append(t);t.select();try{ok=document.execCommand('copy')}catch(_){}t.remove()}toast(ok?`已複製 ${notes.length} 則筆記`:'瀏覽器不允許複製，請手動選取筆記文字')};
+/* ---------- 重播 ---------- */
+let rpPick=false,timer=null;
+function rpUI(){let el=$('#rp');if(!el){el=document.createElement('div');el.id='rp';$('#panes').append(el)}const on=R!=null||rpPick;el.className=on?'open':'';$('#bRp').setAttribute('aria-pressed',on);if(!on)return;
+ el.innerHTML=(rpPick?'<span class="st">點一根K棒當起點</span>':`<button data-a="pick">換起點</button>`)+'<button data-a="rnd">隨機起點</button>'+(R!=null?`<button data-a="play" aria-label="${timer?'暫停':'播放'}">${timer?'⏸ 暫停':'▶ 播放'}</button><button data-a="next">下一根</button><select aria-label="播放速度">${[1,2,5,10,20].map(v=>`<option value="${v}" ${v===P.speed?'selected':''}>每秒 ${v} 根</option>`).join('')}</select><span class="st">每次一根 ${TFN[panes[P.active].tf]}K</span>`:'')+'<button data-a="off">離開重播</button>';
+ el.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(a==='pick'){stop();rpPick=true;rpUI()}if(a==='rnd'){stop();const d=S.d0+1+Math.floor(Math.random()*(S.nd-S.d0-25));let k=S.start[d];rpPick=false;startReplay(k+14)}if(a==='play')toggle();if(a==='next'){stop();step();rpUI()}if(a==='off')endReplay()};
+ const s=el.querySelector('select');if(s)s.onchange=()=>{P.speed=+s.value;save();if(timer){stop();toggle()}}}
+function startReplay(k){R=clamp(k,S.P0,S.n-1);hover=null;meas=null;for(const p of panes){p.y=null;const n=ser(p.tf).n;p.right=n-1+p.pw/p.w*.3;p.fix(n)}rpUI();redraw()}
+function step(){if(R==null)return;const b=getTF(panes[P.active].tf),i=b.at(R),e=b.s[i+1]-1;let r=R<e?e:(i+1<b.n?b.s[i+2]-1:R);if(r===R){stop();toast('已經到這段資料的最後');rpUI();return}const old=panes.map(p=>ser(p.tf).n);R=r;panes.forEach((p,j)=>{const n=ser(p.tf).n;if(p.right>=old[j]-1)p.right+=n-old[j]});redraw()}
+const stop=()=>{clearInterval(timer);timer=null};
+function toggle(){if(timer)stop();else timer=setInterval(step,1000/P.speed);rpUI()}
+function endReplay(){stop();const k=R;R=null;rpPick=false;rpUI();if(k!=null)panes.forEach(p=>{p.y=null;p.center(k,.6)});redraw()}
+$('#bRp').onclick=()=>{if(R!=null||rpPick)endReplay();else{rpPick=true;rpUI()}};
+/* ---------- 版面 ---------- */
+const LAY=[['1','單一視窗',1],['2','左右兩個',2],['2v','上下兩個',2],['3','左一右二',3],['4','四個',4]];
+function setActive(i){if(P.active===i)return;P.active=i;panes.forEach((p,j)=>p.el.classList.toggle('on',j===i));tfState();if(R!=null)rpUI();save()}
+function layout(){const n=LAY.find(l=>l[0]===P.layout)[2],el=$('#panes');el.dataset.l=P.layout;while(panes.length>n)panes.pop().el.remove();while(panes.length<n){const p=new Pane(panes.length);panes.push(p)}panes.forEach((p,i)=>el.insertBefore(p.el,el.children[i]||null));if(P.active>=n)P.active=0;panes.forEach((p,j)=>p.el.classList.toggle('on',j===P.active));panesResize();tfState();rpUI();selBar()}
+function panesResize(){panes.forEach(p=>p.size());redraw()}
+function setTF(tf){const p=panes[P.active],o=p.sx,k=o?o.b.s[clamp(Math.round(p.i0*.45+p.i1*.55),0,o.n-1)]:null,end=o&&p.right>=o.n-1;p.tf=tf;P.tfs[P.active]=tf;p.y=null;p.right=null;if(k!=null&&!end)p.center(Math.max(k,intra(tf)?S.P0:0));tfState();rpUI();save();redraw()}
+function tfState(){document.querySelectorAll('#tfs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tf===panes[P.active]?.tf))}
+$('#tfs').innerHTML=TFS.map(t=>`<button data-tf="${t[0]}">${t[1]}</button>`).join('');$('#tfs').onclick=e=>{const t=e.target.closest('button')?.dataset.tf;if(t)setTF(t)};
+const RNG=[['1日',1,'1'],['5日',5,'5'],['1月',21,'30'],['3月',63,'60'],['1年',246,'D'],['全部',1e6,'W']];
+$('#rng').innerHTML=RNG.map((r,i)=>`<button data-r="${i}">${r[0]}</button>`).join('');
+$('#rng').onclick=e=>{const b=e.target.closest('button');if(!b)return;const r=RNG[b.dataset.r],p=panes[P.active],x=p.sx,k1=Math.min(x.b.s[p.i1+1]-1,R??1e9),d1=S.D[k1],d0=Math.max(intra(r[2])?S.d0:0,d1-r[1]+1);p.tf=r[2];P.tfs[P.active]=r[2];p.y=null;const q=ser(r[2]),a=q.b.at(S.start[d0]),z=Math.min(q.b.at((d1+1<S.nd?S.start[d1+1]:S.n)-1),q.n-1);p.w=clamp(p.pw/(z-a+3),.4,60);p.right=z+1.5;tfState();rpUI();save();redraw()};
+/* ---------- 選單 ---------- */
+const closePops=x=>document.querySelectorAll('.pop').forEach(p=>{if(p!==x&&p.id!=='ne')p.classList.remove('open')});
+function pop(btn,el,fill){$(btn).onclick=()=>{const o=$(el).classList.contains('open');closePops();if(o)return;fill&&fill();const r=$(btn).getBoundingClientRect(),e=$(el);e.classList.add('open');e.style.top=r.bottom+4+'px';e.style.left=clamp(r.left,6,innerWidth-e.offsetWidth-6)+'px'}}
+const chk=(id,l,v,ex='')=>`<label><input type="checkbox" data-k="${id}" ${v?'checked':''}> ${l}${ex}</label>`;
+pop('#bInd','#pInd',()=>{$('#pInd').innerHTML='<h3>均線</h3>'+P.ma.map((m,i)=>`<label><input type="checkbox" data-ma="${i}" ${m.on?'checked':''} aria-label="顯示第${i+1}條均線"><i class="sw" style="background:${m.c}"></i><select data-mt="${i}" aria-label="均線種類"><option ${m.t==='SMA'?'selected':''}>SMA</option><option ${m.t==='EMA'?'selected':''}>EMA</option></select><input type="number" min="1" max="600" value="${m.n}" data-mn="${i}" aria-label="均線長度"></label>`).join('')
+ +'<h3>疊在K棒上</h3>'+chk('bb','布林通道',P.bb.on,` <input type="number" min="5" max="200" value="${P.bb.n}" data-n="bb" aria-label="布林長度">`)+chk('vol','成交量',P.vol)+chk('prev','昨高、昨低、昨收（同日K）',P.prev.on)+chk('or','開盤區間高低',P.or.on,` <select data-n="or" aria-label="開盤區間分鐘">${[15,30,60].map(v=>`<option value="${v}" ${v===P.or.n?'selected':''}>前 ${v} 分</option>`).join('')}</select>`)+chk('pivot','多空點（期貨收盤版）',P.pivot.on)
+ +`<h3>副圖</h3><label><select data-n="sub" aria-label="副圖">${[['none','不顯示'],['rsi','RSI'],['kd','KD'],['macd','MACD 12,26,9']].map(v=>`<option value="${v[0]}" ${v[0]===P.sub?'selected':''}>${v[1]}</option>`).join('')}</select> 長度 <input type="number" min="2" max="100" data-n="len" aria-label="副圖長度" value="${P.sub==='kd'?P.kd:P.rsi}" ${P.sub==='rsi'||P.sub==='kd'?'':'disabled'}></label>`});
+$('#pInd').onchange=e=>{const t=e.target,d=t.dataset,n=clamp(Math.round(+t.value)||1,+t.min||1,+t.max||600);if(d.ma)P.ma[d.ma].on=t.checked;if(d.mt)P.ma[d.mt].t=t.value;if(d.mn){P.ma[d.mn].n=n;P.ma[d.mn].on=true}if(d.k==='vol')P.vol=t.checked;else if(d.k)P[d.k].on=t.checked;if(d.n==='bb')P.bb.n=n;if(d.n==='or')P.or.n=+t.value;if(d.n==='sub')P.sub=t.value;if(d.n==='len')P[P.sub]=n;if(d.n||d.mn){const o=$('#pInd').scrollTop;$('#bInd').click();$('#bInd').click();$('#pInd').scrollTop=o}save();panesResize()};
+pop('#bLay','#pLay',()=>{$('#pLay').innerHTML=LAY.map(l=>`<label><input type="radio" name="ly" value="${l[0]}" ${l[0]===P.layout?'checked':''}> ${l[1]}</label>`).join('')+'<h3>連動</h3>'+chk('sync','點K棒時，其他視窗跳到同一時間',P.sync)});
+$('#pLay').onchange=e=>{if(e.target.name==='ly'){P.layout=e.target.value;layout()}else P.sync=e.target.checked;save()};
+pop('#bSty','#pSty',()=>{$('#pSty').innerHTML='<h3>圖形</h3>'+[['solid','實心K棒'],['hollow','空心K棒（上漲空心）'],['line','收盤價折線']].map(l=>`<label><input type="radio" name="cd" value="${l[0]}" ${l[0]===P.candle?'checked':''}> ${l[1]}</label>`).join('')+chk('swap','改成綠漲紅跌',P.swap)+'<h3>價格</h3>'+chk('adj','換月還原（消除換月造成的假跳空）',P.adj)+'<h3>標示</h3>'+chk('night','夜盤底色',P.night)+chk('settle','結算日（月結、週結）',P.settle)+chk('roll','換月日',P.roll)});
+$('#pSty').onchange=e=>{const t=e.target;if(t.name==='cd')P.candle=t.value;else P[t.dataset.k]=t.checked;if(t.dataset.k==='adj'){panes.forEach(p=>p.y=null);meas=null}colors();save();redraw()};
+pop('#bGo','#pGo',()=>{const p=panes[P.active],k=p.sx?p.sx.b.s[p.i1]:S.P0;$('#gd').min=dstr(S.days[0]);$('#gd').max=dstr(S.days[S.nd-1]);$('#gd').value=dstr(S.days[S.D[k]])});
+$('#gb').onclick=()=>{const v=$('#gd').value;if(!v)return;const[h,m]=($('#gt').value||'08:45').split(':').map(Number),k=Math.min(kAt(Date.parse(v+'T00:00:00Z')/6e4+h*60+m),S.n-1);closePops();jump(k)};
+function jump(k){if(R!=null){startReplay(Math.max(k,S.P0));return}panes.forEach(p=>p.center(Math.max(k,intra(p.tf)?S.P0:0),.45));redraw()}
+$('#bRnd').onclick=()=>{const d=S.d0+Math.floor(Math.random()*(S.nd-S.d0));let k=S.start[d];while(isNight(k)&&S.D[k+1]===d)k++;jump(k);toast(`${dstr(S.days[d])}（${dwd(S.days[d])}）`)};
+$('#bNotes').onclick=()=>{P.notesOpen=!P.notesOpen;save();noteUI();panesResize()};$('#nClose').onclick=()=>$('#bNotes').click();
+$('#bTheme').onclick=()=>{P.theme=P.theme==='dark'?'light':'dark';theme();save();redraw()};function theme(){document.documentElement.dataset.theme=P.theme;colors()}
+$('#bHelp').onclick=()=>$('#dHelp').showModal();$('#hOk').onclick=()=>$('#dHelp').close();
+/* ---------- 換資料 ---------- */
+$('#ds').innerHTML=META.map(m=>`<option value="${m.id}">${m.name}</option>`).join('');
+async function switchDS(id,force){
+ if(id==='all'&&!P.okAll&&!force){$('#ds').value=S.id;$('#dAll').showModal();return}
+ $('#load').style.display='flex';await new Promise(r=>setTimeout(r,30));stop();R=null;rpPick=false;hover=null;meas=null;pend=null;selId=null;S=await load(id);P.ds=id;$('#ds').value=id;panes.forEach(p=>{p.right=null;p.y=null});
+ $('#info').textContent=`台指期近月（到期日當天換到次月）　${dstr(S.days[S.d0])}～${dstr(S.days[S.nd-1])}${S.pre?'，日K另附 '+dstr(S.days[0]).slice(0,4)+' 年起':''}`;$('#load').style.display='none';rpUI();selBar();save();redraw()}
+$('#ds').onchange=e=>switchDS(e.target.value);$('#dNo').onclick=()=>$('#dAll').close();$('#dYes').onclick=()=>{$('#dAll').close();P.okAll=true;switchDS('all',true)};
+/* ---------- 鍵盤 ---------- */
+let kb='',kbT;const keyEl=$('#key');
+function kbShow(){const m=TFS.find(t=>t[0]===kb);keyEl.style.display=kb?'block':'none';keyEl.textContent=m?m[1]+(intra(m[0])?'':'K'):kb}
+function kbGo(){const m=TFS.find(t=>t[0]===kb);if(m)setTF(m[0]);else if(kb)toast('可用：1、3、5、10、15、30、60、120、240、D、W、M');kb='';kbShow()}
+addEventListener('keydown',e=>{
+ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||document.querySelector('dialog[open]'))return;const p=panes[P.active],k=e.key;
+ if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==='z'){e.preventDefault();doUndo();return}
+ if(e.altKey){const t={KeyT:'t',KeyH:'h',KeyR:'r',KeyN:'n'}[e.code];if(t){e.preventDefault();setTool(t)}return}if(e.ctrlKey||e.metaKey)return;
+ if(/^[0-9]$/.test(k)||/^[dwm]$/i.test(k)){clearTimeout(kbT);kb=/\d/.test(k)?(/\d/.test(kb)?kb:'')+k:k.toUpperCase();kbShow();kbT=setTimeout(kbGo,1100);return}
+ if(k==='Enter'&&kb){clearTimeout(kbT);kbGo();e.preventDefault();return}
+ if(k==='Escape'){kb='';kbShow();closePops();$('#ne').classList.remove('open');meas=null;if(rpPick){rpPick=false;rpUI()}setTool('cur');selId=null;selBar();redraw();return}
+ if(k==='Delete'||k==='Backspace'){del();return}
+ if(k===' '&&R!=null&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle();return}
+ if(k==='ArrowRight'||k==='ArrowLeft'){e.preventDefault();if(R!=null&&k==='ArrowRight'){stop();step();rpUI()}else if(p){p.right+=(k==='ArrowRight'?1:-1)*(e.shiftKey?10:1);redraw()}return}
+ if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();p.w=clamp(p.w*(k==='ArrowUp'?1.15:1/1.15),.4,60);redraw()}
+});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.pop,#top'))closePops()});
+let tt;function toast(s){const t=$('#toast');t.textContent=s;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',2600)}
+/* ---------- 啟動 ---------- */
+new ResizeObserver(()=>panesResize()).observe($('#panes'));
+(async()=>{try{theme();toolUI();S=await load(P.ds==='all'&&!P.okAll?'day':P.ds);P.ds=S.id;layout();noteUI();await switchDS(S.id,true)}catch(e){$('#load').textContent='讀不到資料：請用新版 Chrome、Edge 或 Safari 開啟這個檔案。（'+e.message+'）';throw e}})();
+</script>
+</body>
+</html>
