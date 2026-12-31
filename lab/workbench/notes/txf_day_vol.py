@@ -1,0 +1,14 @@
+# 觀察 O-227：台指期日盤當沖的波動夠不夠獲利（使用者 2027-01-01 提問；描述波動與門檻，沒有測任何進出規則）
+#   資料：TX 1 分鐘、日盤 08:45～13:45、當日成交量最大的月份；只用已探索過的 2011～2016、2017-05-15～2020-12-31
+#   ①振幅、開盤→收盤的絕對漲跌 ②成本占多少 ③方向要猜對幾成（每天開盤進、收盤出、1 倍名目）：損益兩平、夏普 1.0、1.5 ④走勢像不像隨機：日盤漲跌變異 ÷ 15 分鐘漲跌變異加總（1＝隨機、>1＝有延續、<1＝來回）、|收−開| ÷ 振幅（隨機約 0.5）⑤日盤 vs 隔夜的平均漲幅
+#   成本：微台來回 3.6 點＋期交稅十萬分之四；用「當時指數」與「38,870 點」兩種
+import pandas as pd, numpy as np
+TW = '/home/claude/tw-data/staged/TaiwanFuturesTX1min/'; rng = np.random.default_rng(227)
+def load(a, b):
+    x = pd.concat([pd.read_parquet(TW + f'{y}.parquet') for y in range(int(a[:4]), int(b[:4]) + 1)]); x = x[(x.trade_date >= a) & (x.trade_date <= b) & (x.session != 'night')]; v = x.groupby(['trade_date', 'contract_date']).volume_x2.sum().reset_index().sort_values("volume_x2").groupby('trade_date').tail(1).set_index('trade_date').contract_date; x = x[x.contract_date.astype(str) == x.trade_date.map(v).astype(str)].sort_values('ts'); m = x.ts.dt.hour * 60 + x.ts.dt.minute; return x[(m >= 525) & (m <= 825)].assign(s=((m - 525) // 15).clip(upper=19))
+for a, b in (('2011-01-03', '2016-12-31'), ('2017-05-15', '2020-12-31')):
+    x = load(a, b); g = x.groupby('trade_date'); D = pd.DataFrame(dict(o=g.open.first(), h=g.high.max(), l=g.low.min(), c=g.close.last(), k=g.contract_date.first().astype(str))); r = np.log(D.c / D.o) * 100; R = (D.h - D.l) / D.o * 100; B = x.groupby(['trade_date', 's']).agg(o=('open', 'first'), c=('close', 'last')); q = (np.log(B.c / B.o) * 100).pow(2).groupby('trade_date').sum(); same = D.k == D.k.shift(); on = (np.log(D.o / D.c.shift()) * 100)[same]
+    vr = lambda i: r.iloc[i].pow(2).sum() / q.iloc[i].sum(); bs = [vr(rng.integers(0, len(r), len(r))) for _ in range(2000)]; ch = 3.6 / D.o.mean() * 100 + .004; cn = 3.6 / 38870 * 100 + .004; E, s = r.abs().mean(), r.std(); p = lambda S, c: .5 + (S * s / 246 ** .5 + c) / (2 * E)
+    print(f'\n{a[:7]}～{b[:7]}：{len(D)} 天、平均指數 {D.o.mean():.0f}\n ①振幅 平均 {R.mean():.2f}%、中位 {R.median():.2f}%、>1% 的天 {(R > 1).mean():.0%}、最小 10% {R.quantile(.1):.2f}%；開→收絕對漲跌 平均 {E:.2f}%、中位 {r.abs().median():.2f}%\n ②來回成本 當時 {ch:.3f}%（占平均振幅 {ch / R.mean():.0%}、占開收漲跌 {ch / E:.0%}）、現在指數 {cn:.3f}%（{cn / R.mean():.1%}、{cn / E:.1%}）\n ③猜對率（現在成本｜當時成本）：兩平 {p(0, cn):.1%}｜{p(0, ch):.1%}、夏普 1.0 {p(1, cn):.1%}｜{p(1, ch):.1%}、夏普 1.5 {p(1.5, cn):.1%}｜{p(1.5, ch):.1%}\n ④變異比 {vr(slice(None)):.2f}（95% {np.percentile(bs, 2.5):.2f}～{np.percentile(bs, 97.5):.2f}）、|收−開|÷振幅 {(r.abs() / R).mean():.2f}\n ⑤平均每天 日盤 {r.mean():+.3f}%、隔夜（同合約）{on.mean():+.3f}%；日盤上漲天數 {(r > 0).mean():.0%}')
+    for S_ in (R,): print(f' 換成現在 1 口微台（38,870 點）：平均振幅 {S_.mean() / 100 * 38870:.0f} 點＝{S_.mean() / 100 * 388700:,.0f} 元、開收漲跌 {E / 100 * 388700:,.0f} 元、來回成本 {cn / 100 * 388700:.0f} 元')
+    y = pd.DataFrame(dict(R=R, y=D.index.year)).groupby('y').R.mean(); print(' 分年平均振幅：' + '、'.join(f'{i}:{v:.2f}' for i, v in y.items()))
