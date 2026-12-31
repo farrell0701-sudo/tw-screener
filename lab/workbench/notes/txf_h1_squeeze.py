@@ -6,7 +6,7 @@
 事前預期：①相符 97%；③過 40%；④兩段皆正 60%；淨夏普 0.3～0.9；四項全過 25%。"""
 import numpy as np, pandas as pd
 from txf_h1_shapes import data, slot; from txf_h1_engulf import prep, mirror, LAB; from txf_h1_shapes_run import zz
-def ev(D0, day, nq=.25, ln=1., ma=5, h=5, kind='main'):
+def ev(D0, day, nq=.25, ln=1., ma=5, h=5, kind='main', pool=None):   # pool：給空清單就收下每個事件的對照報酬（畫圖用）
     out = []; dy = D0['days']; wkd = pd.Series(dy).dt.to_period('W').astype(str).to_numpy(); k = max(2, int(round(ln * day)))
     for side in ('多', '空'):
         D = prep(dict(D0) if side == '多' else mirror(D0)); C, H, L, O, b, bd = (D[q] for q in ('C', 'H', 'L', 'O', 'b', 'bd')); n = len(C); p0 = np.r_[D['M'][0][D['be'][:-1] + 1], np.nan]; R = np.r_[(C[h:] - p0[:-h]) / np.abs(p0[:-h]) * 100, np.full(h, np.nan)]; hi, lo = pd.Series(H).rolling(k).max().shift(1).to_numpy(), pd.Series(L).rolling(k).min().shift(1).to_numpy(); r1 = hi - lo; nar = r1 <= pd.Series(r1).rolling(60 * day).quantile(nq).shift(1).to_numpy(); brk = C > hi
@@ -17,6 +17,7 @@ def ev(D0, day, nq=.25, ln=1., ma=5, h=5, kind='main'):
         isin = np.zeros(n, bool); isin[T] = True
         for t in T:
             c = ok & ~isin & (col == col[t]) & (dn == dn[t]) & (st == st[t]) & (np.abs(bd - bd[t]) <= 120) & (np.abs(sz / sz[t] - 1) <= .25) & (np.abs(np.arange(n) - t) > 5)
+            if c.sum() >= 10 and pool is not None: pool.append((side, R[c] - (3.6 / (np.abs(p0[c]) / D['f'][D['be'][c] + 1]) + 4e-5) * 100))
             if c.sum() >= 10: out.append((side, t, R[t], R[t] - R[c].mean(), wkd[bd[t]], dy[bd[t]].year, '日' if b[t] >= 13 else '夜', D['be'][t] + 1, D['be'][t + h], bd[t + h], abs(p0[t]) / D['f'][D['be'][t] + 1]))
     return pd.DataFrame(out, columns='side t r d wk yr ses i0 x xd raw'.split())
 def ln_(E): m, se, z = zz(E.d.to_numpy(), E.wk.to_numpy()); return f'{len(E):4d} 次 原始 {E.r.mean():+.3f} 差 {m:+.3f}（{m - 1.96 * se:+.3f}～{m + 1.96 * se:+.3f}）z {z:.2f} 勝率 {(E.r > 0).mean() * 100:.0f}%'
