@@ -21,7 +21,7 @@ OVERRIDE = {   # 人工更正（優先於關鍵字推定）
     'M-152': dict(topic='大盤閘門／多空點'), 'L-113': dict(topic='組合結構／報酬拆解'),
     'M-203': dict(topic='位置／退潮（POS、DH）'), 'L-134': dict(topic='位置／退潮（POS、DH）'),
     'L-147': dict(topic='組合結構／報酬拆解'),
-    'M-497': dict(topic='營收', recent=False), 'M-498': dict(topic='估值／財報／品質', recent=False), 'M-499': dict(topic='營收', recent=False), 'M-501': dict(topic='營收', recent=False),   # 登記寫明報酬止於 2024-11-24；保留集未打開
+    'M-497': dict(topic='營收', recent=False), 'M-498': dict(topic='估值／財報／品質', recent=False), 'M-499': dict(topic='營收', recent=False), 'M-501': dict(topic='營收', recent=False), 'M-502': dict(topic='營收', parity='全', recent=False),   # 登記寫明報酬止於 2024-11-24；保留集未打開
     'M-500': dict(topic='組合結構／報酬拆解', recent=False),   # 黃金期貨；只讀到 2015-12-31，2016 年以後與保留集未打開
 }
 COLS = ['奇數 2005–15', '奇數 2016–24.11', '偶數 2005–15', '偶數 2016–24.11', '最近兩年 2024.11–26.11', '前瞻 2026.11.14 起']
