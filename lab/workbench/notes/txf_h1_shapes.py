@@ -8,9 +8,9 @@ def slot(v, b, q, k=60):   # 同一個小時、前 k 次（不含自己）的 q 
     o = np.full(len(v), np.nan)
     for s in np.unique(b): i = np.nonzero(b == s)[0]; o[i] = pd.Series(v[i]).rolling(k, min_periods=k).quantile(q).shift(1).to_numpy()
     return o
-def shapes(D, V, day):
+def shapes(D, V, day, dn0=14):
     O, H, L, C, b = D['O'], D['H'], D['L'], D['C'], D['b']; n = len(C); S = lambda v, k=1: np.r_[np.full(k, np.nan), v[:-k]]; hi = lambda k: pd.Series(H).rolling(k).max().shift(1).to_numpy(); lo = lambda k: pd.Series(L).rolling(k).min().shift(1).to_numpy()
-    bd, rg = np.abs(C - O), H - L; red, blk = C > O, C < O; q75, q50 = slot(bd, b, .75), slot(rg, b, .5); big = bd >= q75; sm = bd <= slot(bd, b, .25); first = np.r_[False, (b[1:] == 0) | (b[1:] == 14)]; gap = np.abs(O - S(C)); gb = first & (gap >= slot(np.where(first, gap, 0.), b, .75)); up5 = S(C, 1) - S(C, 6); q5 = slot(-up5, b, .95, 60); r1 = hi(day) - lo(day); nar = r1 <= pd.Series(r1).rolling(60 * day).quantile(.25).shift(1).to_numpy(); vq = slot(V, b, .9)
+    bd, rg = np.abs(C - O), H - L; red, blk = C > O, C < O; q75, q50 = slot(bd, b, .75), slot(rg, b, .5); big = bd >= q75; sm = bd <= slot(bd, b, .25); first = np.r_[False, (b[1:] == 0) | (b[1:] == dn0)]; gap = np.abs(O - S(C)); gb = first & (gap >= slot(np.where(first, gap, 0.), b, .75)); up5 = S(C, 1) - S(C, 6); q5 = slot(-up5, b, .95, 60); r1 = hi(day) - lo(day); nar = r1 <= pd.Series(r1).rolling(60 * day).quantile(.25).shift(1).to_numpy(); vq = slot(V, b, .9)
     B = lambda v, k=1: np.r_[np.zeros(k, bool), v[:-k]]; w5 = 5 * day; nh = C > hi(w5); rec = pd.Series(nh).rolling(day).max().shift(1).fillna(0).to_numpy() > 0; pull = hi(day) - pd.Series(L).rolling(3).min().to_numpy() >= 2 * D['A']
     bh = lambda k: pd.Series(H).rolling(day).max().shift(k * day).to_numpy(); bl = lambda k: pd.Series(L).rolling(day).min().shift(k * day).to_numpy()
     R = {}
@@ -38,8 +38,8 @@ def shapes(D, V, day):
             if t - last > 5: keep.append(t); last = t
         out[k] = np.array(keep, int)
     return out
-def data(which):
-    D = load(2017, 2020, '2017-05-15', '2020-12-31', ['day', 'night']) if which == 'all' else load(2011, 2016, '2011-01-01', '2016-12-31', ['day']); ys = range(2017, 2021) if which == 'all' else range(2011, 2017); x = pd.concat([pd.read_parquet(TW / f'{y}.parquet', columns=['ts', 'contract_date', 'volume_x2', 'trade_date']) for y in ys]); x['e'] = x.contract_date.map(EX); x = x[x.e > x.trade_date]; v = x.sort_values(['ts', 'e']).drop_duplicates('ts').set_index('ts').volume_x2.reindex(pd.DatetimeIndex(D['ts'])).fillna(0).to_numpy(float); D['V'] = np.add.reduceat(v, D['bs']); return D
+def data(which, m=60):
+    D = load(2017, 2020, '2017-05-15', '2020-12-31', ['day', 'night'], m) if which == 'all' else load(2011, 2016, '2011-01-01', '2016-12-31', ['day'], m); ys = range(2017, 2021) if which == 'all' else range(2011, 2017); x = pd.concat([pd.read_parquet(TW / f'{y}.parquet', columns=['ts', 'contract_date', 'volume_x2', 'trade_date']) for y in ys]); x['e'] = x.contract_date.map(EX); x = x[x.e > x.trade_date]; v = x.sort_values(['ts', 'e']).drop_duplicates('ts').set_index('ts').volume_x2.reindex(pd.DatetimeIndex(D['ts'])).fillna(0).to_numpy(float); D['V'] = np.add.reduceat(v, D['bs']); return D
 if __name__ == '__main__':
     tab = {}
     for w, day, nm in (('all', 19, '全日盤17-20'), ('day', 5, '日盤11-16')):

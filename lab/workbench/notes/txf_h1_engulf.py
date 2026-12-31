@@ -15,12 +15,12 @@
 事前預期：約 200 筆；1R 勝率 47%～52%、淨每筆為負（75%）；勝過隨機 97.5% 的機會 8%；延續中位 2～3 根、與隨機差 <1 根；洗出場 30%～40%、與隨機差不多。"""
 import numpy as np, pandas as pd, sys; from pathlib import Path; from numba import njit
 LAB = Path(__file__).resolve().parents[2]; TW = Path('/home/claude/tw-data/staged/TaiwanFuturesTX1min'); s_ = pd.read_parquet('/home/claude/tw-data-v1.1.1/staged/TaiwanFuturesFinalSettlementPrice/all.parquet'); s_ = s_[(s_.futures_id == 'TX') & s_.contract_month.astype(str).str.fullmatch(r'\d{6}')]; EX = {str(m): pd.Timestamp(str(d)[:10]) for m, d in zip(s_.contract_month, s_.date)}
-def load(y0, y1, a, z, ses):
+def load(y0, y1, a, z, ses, m=60):   # m＝K 棒分鐘數；夜盤 0～840/m−1、日盤接在後面
     assert pd.Timestamp(z) <= pd.Timestamp('2020-12-31'); x = pd.concat([pd.read_parquet(TW / f'{y}.parquet') for y in range(y0, y1 + 1)]); x = x[(x.trade_date >= a) & (x.trade_date <= z) & x.session.isin(ses)].copy(); x['e'] = x.contract_date.map(EX); h = x[x.e > x.trade_date].groupby('trade_date').e.min(); u = x[x.e == x.trade_date.map(h)].sort_values('ts').reset_index(drop=True)
     days = pd.DatetimeIndex(sorted(u.trade_date.unique())); last = x.sort_values('ts').groupby(['trade_date', 'contract_date']).close.last(); hc = u.groupby('trade_date').contract_date.first(); F = {days[0]: 1.}
     for p, q in zip(days[:-1], days[1:]): F[q] = F[p] * (last[(p, hc[p])] / last[(p, hc[q])] if hc[p] != hc[q] else 1.)
-    f = u.trade_date.map(F).to_numpy(float); mi = (u.ts.dt.hour * 60 + u.ts.dt.minute).to_numpy(); ng = (u.session == 'night').to_numpy(); b = np.where(ng, np.minimum(((mi - 900) % 1440) // 60, 13), 14 + np.minimum((mi - 525) // 60, 4)); d = days.get_indexer(u.trade_date); M = [np.ascontiguousarray(u[k].to_numpy(float) * f) for k in ('open', 'high', 'low', 'close')]
-    key = d * 100 + b; bs = np.r_[0, np.nonzero(np.diff(key))[0] + 1]; be = np.r_[bs[1:] - 1, len(key) - 1]; B = dict(O=M[0][bs], H=np.maximum.reduceat(M[1], bs), L=np.minimum.reduceat(M[2], bs), C=M[3][be]); A = pd.Series(B['H'] - B['L']).rolling(95).mean().to_numpy()
+    f = u.trade_date.map(F).to_numpy(float); mi = (u.ts.dt.hour * 60 + u.ts.dt.minute).to_numpy(); ng = (u.session == 'night').to_numpy(); b = np.where(ng, np.minimum(((mi - 900) % 1440) // m, 840 // m - 1), 840 // m + np.minimum((mi - 525) // m, 300 // m - 1)); d = days.get_indexer(u.trade_date); M = [np.ascontiguousarray(u[k].to_numpy(float) * f) for k in ('open', 'high', 'low', 'close')]
+    key = d * 100 + b; bs = np.r_[0, np.nonzero(np.diff(key))[0] + 1]; be = np.r_[bs[1:] - 1, len(key) - 1]; B = dict(O=M[0][bs], H=np.maximum.reduceat(M[1], bs), L=np.minimum.reduceat(M[2], bs), C=M[3][be]); A = pd.Series(B['H'] - B['L']).rolling(5 * (1140 // m)).mean().to_numpy()
     return dict(M=M, f=f, d=d, days=days, ts=u.ts.to_numpy(), bs=bs, be=be, b=b[bs], bd=d[bs], A=A, **B, bar=np.repeat(np.arange(len(bs)), be - bs + 1))
 @njit(cache=True)
 def sim(mo, mh, ml, mc, be, bar, HC, i0, p, stop, low, tgt, mode, slip, slip1, kc):
